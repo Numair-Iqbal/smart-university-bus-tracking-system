@@ -31,4 +31,11 @@ app.use((error, req, res, next) => {
   res.status(error.status || 500).json({ error: "Request failed" });
 });
 
-app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+
+app.listen(PORT, (error) => {
+  if (error) {
+    console.error("Could not start server:", error.message);
+    process.exit(1);
+  }
+  console.log(`Server running on http://localhost:${PORT}`);
+});
