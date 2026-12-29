@@ -31,12 +31,12 @@ export default function Overview({ buses, routes, users, go }) {
   const maintenance = count("maintenance");
   const inactive = count("inactive");
 
-  const totalSeats = buses.reduce((sum, b) => sum + b.capacity, 0);
+  const totalSeats = buses.reduce((sum, b) => sum + (Number(b.capacity) || 0), 0);
   const activeSeats = buses
     .filter((b) => b.status === "active")
-    .reduce((sum, b) => sum + b.capacity, 0);
-  const maxSeats = Math.max(1, ...buses.map((b) => b.capacity));
-  const midSeats = Math.round(maxSeats / 2);
+    .reduce((sum, b) => sum + (Number(b.capacity) || 0), 0);
+  const maxSeats = Math.max(1, ...buses.map((b) => Number(b.capacity) || 0));
+  const midSeats = maxSeats > 2 ? Math.round(maxSeats / 2) : "";
 
   const kpis = [
     {
@@ -58,7 +58,7 @@ export default function Overview({ buses, routes, users, go }) {
     {
       label: "Maintenance",
       value: maintenance,
-      sub: maintenance ? "Unavailable for trips" : "All clear",
+      sub: maintenance ? "Out of service" : "All clear",
       icon: Wrench,
       tone: maintenance ? "amber" : "slate",
       target: "Buses",
@@ -74,9 +74,17 @@ export default function Overview({ buses, routes, users, go }) {
     {
       label: "Routes",
       value: routes.length,
-      sub: `${stops} stops mapped`,
+      sub: "Configured routes",
       icon: Route,
       tone: "navy",
+      target: "Routes & Stops",
+    },
+    {
+      label: "Mapped stops",
+      value: stops,
+      sub: routes.length ? `Across ${routes.length} route${routes.length === 1 ? "" : "s"}` : "No routes",
+      icon: MapPin,
+      tone: "blue",
       target: "Routes & Stops",
     },
     {
@@ -114,7 +122,7 @@ export default function Overview({ buses, routes, users, go }) {
     maintenance > 0 && {
       id: "maintenance-buses",
       title: `${maintenance} bus${maintenance > 1 ? "es" : ""} in maintenance`,
-      note: maintenance <= 3 ? `Plates: ${maintenancePlates}` : "Unavailable for active trips",
+      note: maintenance <= 3 ? `Plates: ${maintenancePlates}` : "Currently out of service",
       page: "Buses",
       level: "warn",
     },
@@ -178,7 +186,9 @@ export default function Overview({ buses, routes, users, go }) {
               >
                 <div className="kpi-top">
                   <span>{item.label}</span>
-                  <KpiIcon size={16} aria-hidden="true" />
+                  <span className={`kpi-icon tone-${item.tone}`}>
+                    <KpiIcon size={15} aria-hidden="true" />
+                  </span>
                 </div>
                 <strong>{item.value}</strong>
                 <small>{item.sub}</small>

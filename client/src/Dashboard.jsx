@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Bus, LogOut, Menu, RefreshCw, X } from "lucide-react";
+import { AlertCircle, Bus, LogOut, MapPin, Menu, RefreshCw, X } from "lucide-react";
 import { api } from "./api.js";
 import Manage from "./Manage.jsx";
 import Overview from "./Overview.jsx";
+import RouteMap from "./RouteMap.jsx";
 import Icon from "./Icon.jsx";
 
 const MENU = [
@@ -11,22 +12,25 @@ const MENU = [
   ["Accounts", ["Drivers", "Students"]],
 ];
 const BUS = [
-  { key: "plate_number", label: "Plate number" },
-  { key: "capacity", label: "Capacity", type: "number", min: 1, max: 200 },
-  { key: "status", label: "Status", options: ["active", "maintenance", "inactive"] },
+  { key: "plate_number", label: "Plate number", maxLength: 20, placeholder: "e.g. UL-101" },
+  { key: "capacity", label: "Capacity", type: "number", min: 1, max: 200, placeholder: "1–200", format: "seats" },
+  { key: "status", label: "Status", options: ["active", "maintenance", "inactive"], format: "status" },
 ];
-const ROUTE = [{ key: "name", label: "Route name" }, { key: "direction", label: "Direction" }];
+const ROUTE = [
+  { key: "name", label: "Route name", maxLength: 100, placeholder: "e.g. City Campus Loop" },
+  { key: "direction", label: "Direction", maxLength: 50, placeholder: "e.g. Inbound" },
+];
 const STOP = [
-  { key: "name", label: "Stop name" },
-  { key: "latitude", label: "Latitude", type: "number", min: -90, max: 90 },
-  { key: "longitude", label: "Longitude", type: "number", min: -180, max: 180 },
-  { key: "stop_order", label: "Order", type: "number", min: 1, max: 1000 },
-  { key: "geofence_radius", label: "Radius (m)", type: "number", min: 100, max: 300, initial: 200 },
+  { key: "name", label: "Stop name", maxLength: 100, placeholder: "e.g. Main Gate" },
+  { key: "latitude", label: "Latitude", type: "number", min: -90, max: 90, placeholder: "e.g. 30.96120", format: "coord" },
+  { key: "longitude", label: "Longitude", type: "number", min: -180, max: 180, placeholder: "e.g. 70.94280", format: "coord" },
+  { key: "stop_order", label: "Order", type: "number", min: 1, max: 1000, placeholder: "1–1000", format: "order" },
+  { key: "geofence_radius", label: "Radius (m)", type: "number", min: 100, max: 300, initial: 200, hint: "100–300 m", format: "meters" },
 ];
 const ACCOUNT = [
-  { key: "name", label: "Name" },
-  { key: "email", label: "Email", type: "email" },
-  { key: "password", label: "Password (10+ characters)", type: "password", minLength: 10 },
+  { key: "name", label: "Name", maxLength: 100, placeholder: "Full name" },
+  { key: "email", label: "Email", type: "email", maxLength: 255, placeholder: "name@university.edu" },
+  { key: "password", label: "Password", type: "password", minLength: 10, maxLength: 72, hint: "10–72 characters", placeholder: "Minimum 10 characters" },
 ];
 
 export default function Dashboard({ user, onLogout }) {
@@ -34,6 +38,7 @@ export default function Dashboard({ user, onLogout }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [routeId, setRouteId] = useState("");
+  const [pickedCoords, setPickedCoords] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [today] = useState(() =>
@@ -93,47 +98,104 @@ export default function Dashboard({ user, onLogout }) {
   }
 
   function content() {
-    if (!data) return <p className="muted">{error ? "" : "Loading…"}</p>;
+    if (!data) {
+      if (error) return null;
+      return (
+        <div className="panel loading-panel" aria-busy="true">
+          <RefreshCw size={20} className="spin" aria-hidden="true" />
+          <span>Loading transport data…</span>
+        </div>
+      );
+    }
     const { buses, routes, users } = data;
     const byRole = (role) => users.filter((u) => u.role === role);
     const route = routes.find((r) => String(r.id) === routeId) ?? routes[0];
 
     if (page === "Overview") return <Overview buses={buses} routes={routes} users={users} go={navigate} />;
-    if (page === "Buses") return <Manage title="Buses" path="/buses" rows={buses} fields={BUS} onChange={load} />;
+    if (page === "Buses") {
+      return (
+        <Manage
+          title="Buses"
+          singular="bus"
+          subtitle="Register fleet vehicles, seat capacities, and operational status"
+          path="/buses"
+          rows={buses}
+          fields={BUS}
+          filterKey="status"
+          filterOptions={["active", "maintenance", "inactive"]}
+          onChange={load}
+        />
+      );
+    }
     if (page === "Routes & Stops") {
       return (
-        <>
+        <div className="routes-workspace">
           <Manage
             title="Routes"
+            singular="route"
+            subtitle="Select a route row to inspect or manage its stops"
             path="/routes"
             rows={routes}
             fields={ROUTE}
+            selectedRowId={route?.id ?? null}
+            onSelectRow={(r) => {
+              setRouteId(String(r.id));
+              setPickedCoords(null);
+            }}
             onChange={load}
             warning="All stops on this route will also be deleted."
           />
-          {route && (
-            <>
-              <label className="picker">
-                Show stops for route
-                <select value={route.id} onChange={(e) => setRouteId(e.target.value)}>
-                  {routes.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.direction})
-                    </option>
-                  ))}
-                </select>
-              </label>
+          {route ? (
+            <div className="stops-column">
+              <div className="panel route-picker-card">
+                <div className="route-picker-info">
+                  <MapPin size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Active Route: {route.name}</strong>
+                    <small>
+                      {route.direction} · {route.stops.length} stop{route.stops.length === 1 ? "" : "s"}
+                    </small>
+                  </div>
+                </div>
+                <label className="picker">
+                  Switch route
+                  <select
+                    value={route.id}
+                    onChange={(e) => {
+                      setRouteId(e.target.value);
+                      setPickedCoords(null);
+                    }}
+                  >
+                    {routes.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.direction}) — {r.stops.length} stop{r.stops.length === 1 ? "" : "s"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <RouteMap route={route} pickedCoords={pickedCoords} onPickCoords={setPickedCoords} />
               <Manage
                 key={route.id}
                 title={`Stops: ${route.name}`}
+                singular="stop"
+                subtitle={`${route.direction} · Ordered stops and geofence radius`}
                 path={`/routes/${route.id}/stops`}
-                rows={route.stops}
+                rows={[...(route.stops || [])].sort((a, b) => a.stop_order - b.stop_order)}
                 fields={STOP}
-                onChange={load}
+                prefill={pickedCoords}
+                onChange={() => {
+                  setPickedCoords(null);
+                  return load();
+                }}
               />
-            </>
+            </div>
+          ) : (
+            <section className="panel">
+              <p className="muted">Create a route first to configure its stops.</p>
+            </section>
           )}
-        </>
+        </div>
       );
     }
     const role = page === "Drivers" ? "driver" : "student";
@@ -141,15 +203,26 @@ export default function Dashboard({ user, onLogout }) {
       <Manage
         key={role}
         title={page}
+        singular={role}
+        subtitle={`Create, update, or remove ${role} accounts`}
         path="/users"
         rows={byRole(role)}
         fields={ACCOUNT}
         extra={{ role }}
-        canEdit={false}
+        roleBadge={role}
         onChange={load}
       />
     );
   }
+
+  const navCounts = data
+    ? {
+        Buses: data.buses.length,
+        "Routes & Stops": data.routes.length,
+        Drivers: data.users.filter((u) => u.role === "driver").length,
+        Students: data.users.filter((u) => u.role === "student").length,
+      }
+    : {};
 
   return (
     <div className="shell">
@@ -157,15 +230,17 @@ export default function Dashboard({ user, onLogout }) {
       <aside className={menuOpen ? "open" : ""} aria-label="Sidebar navigation">
         <div className="brand-row">
           <div className="brand">
-            <i>UL</i>
+            <span className="brand-icon" aria-hidden="true">
+              <Bus size={19} />
+            </span>
             <div>
-              <h1>Bus Tracking</h1>
+              <h1>UL Transport</h1>
               <small>University of Layyah</small>
             </div>
           </div>
           <button
             type="button"
-            className="ghost drawer-close"
+            className="drawer-close"
             onClick={() => setMenuOpen(false)}
             aria-label="Close navigation"
           >
@@ -185,21 +260,24 @@ export default function Dashboard({ user, onLogout }) {
                   onClick={() => navigate(p)}
                 >
                   <Icon name={p} />
-                  <span>{p}</span>
+                  <span className="nav-label">{p}</span>
+                  {navCounts[p] !== undefined && <span className="nav-count">{navCounts[p]}</span>}
                 </button>
               ))}
             </div>
           ))}
         </nav>
-        <div className="profile">
-          <i aria-hidden="true">{user.name?.[0]?.toUpperCase() || "A"}</i>
-          <div className="profile-info">
-            <strong title={user.name}>{user.name}</strong>
-            <small>Admin</small>
+        <div className="profile-box">
+          <div className="profile">
+            <i aria-hidden="true">{user.name?.[0]?.toUpperCase() || "A"}</i>
+            <div className="profile-info">
+              <strong title={user.name}>{user.name}</strong>
+              <small>Transport Admin</small>
+            </div>
           </div>
-          <button type="button" className="ghost logout-btn" onClick={onLogout} title="Log out">
+          <button type="button" className="logout-btn" onClick={onLogout}>
             <LogOut size={15} aria-hidden="true" />
-            <span>Log out</span>
+            <span>Sign out</span>
           </button>
         </div>
       </aside>
@@ -216,8 +294,13 @@ export default function Dashboard({ user, onLogout }) {
               <Menu size={18} aria-hidden="true" />
             </button>
             <div>
-              <h2>{page === "Overview" ? `Welcome, ${user.name.split(" ")[0]}` : page}</h2>
-              <small>{today}</small>
+              {page !== "Overview" && (
+                <span className="breadcrumb">
+                  {page === "Buses" || page === "Routes & Stops" ? "Operations" : "Accounts"} / {page}
+                </span>
+              )}
+              <h2>{page === "Overview" ? "Transport Operations Overview" : page}</h2>
+              <small>{page === "Overview" ? `University of Layyah · ${today}` : today}</small>
             </div>
           </div>
           <div className="user">
