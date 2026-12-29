@@ -1,86 +1,398 @@
-// Every number on this page is calculated from database records
+import { useState } from "react";
+import {
+  AlertTriangle,
+  Armchair,
+  Bus,
+  CheckCircle2,
+  ChevronRight,
+  GraduationCap,
+  MapPin,
+  Route,
+  UserCheck,
+  Wrench,
+} from "lucide-react";
+
+const STATUS_LABELS = {
+  active: "Active",
+  maintenance: "Maintenance",
+  inactive: "Inactive",
+};
+
+// Every number on this page is calculated directly from database records
 export default function Overview({ buses, routes, users, go }) {
+  const [hoveredBusId, setHoveredBusId] = useState(null);
+
   const drivers = users.filter((u) => u.role === "driver").length;
   const students = users.filter((u) => u.role === "student").length;
   const stops = routes.reduce((sum, r) => sum + r.stops.length, 0);
+
   const count = (status) => buses.filter((b) => b.status === status).length;
   const active = count("active");
-  const seats = buses.reduce((sum, b) => sum + b.capacity, 0);
-  const largest = Math.max(1, ...buses.map((b) => b.capacity));
+  const maintenance = count("maintenance");
+  const inactive = count("inactive");
+
+  const totalSeats = buses.reduce((sum, b) => sum + b.capacity, 0);
+  const activeSeats = buses
+    .filter((b) => b.status === "active")
+    .reduce((sum, b) => sum + b.capacity, 0);
+  const maxSeats = Math.max(1, ...buses.map((b) => b.capacity));
+  const midSeats = Math.round(maxSeats / 2);
 
   const kpis = [
-    ["Buses", buses.length, "#14684f"], ["Active buses", active, "#8bb512"], ["Seats", seats, "#3a9d8f"],
-    ["Routes", routes.length, "#3565c8"], ["Stops", stops, "#d99a06"], ["Drivers", drivers, "#7a5bb5"],
-    ["Students", students, "#c2453d"],
+    {
+      label: "Total buses",
+      value: buses.length,
+      sub: `${inactive} inactive`,
+      icon: Bus,
+      tone: "navy",
+      target: "Buses",
+    },
+    {
+      label: "Active buses",
+      value: active,
+      sub: buses.length ? `${Math.round((active / buses.length) * 100)}% of fleet` : "No buses",
+      icon: CheckCircle2,
+      tone: "blue",
+      target: "Buses",
+    },
+    {
+      label: "Maintenance",
+      value: maintenance,
+      sub: maintenance ? "Unavailable for trips" : "All clear",
+      icon: Wrench,
+      tone: maintenance ? "amber" : "slate",
+      target: "Buses",
+    },
+    {
+      label: "Active capacity",
+      value: activeSeats,
+      sub: `of ${totalSeats} total seats`,
+      icon: Armchair,
+      tone: "blue",
+      target: "Buses",
+    },
+    {
+      label: "Routes",
+      value: routes.length,
+      sub: `${stops} stops mapped`,
+      icon: Route,
+      tone: "navy",
+      target: "Routes & Stops",
+    },
+    {
+      label: "Drivers",
+      value: drivers,
+      sub: "Driver accounts",
+      icon: UserCheck,
+      tone: "navy",
+      target: "Drivers",
+    },
+    {
+      label: "Students",
+      value: students,
+      sub: "Student accounts",
+      icon: GraduationCap,
+      tone: "blue",
+      target: "Students",
+    },
   ];
 
+  const maintenancePlates = buses
+    .filter((b) => b.status === "maintenance")
+    .map((b) => b.plate_number)
+    .slice(0, 3)
+    .join(", ");
+
   const issues = [
-    !buses.length && ["No buses added", "Add your first bus", "Buses"],
-    count("maintenance") && [`${count("maintenance")} in maintenance`, "Not available for trips", "Buses"],
-    count("inactive") && [`${count("inactive")} inactive`, "Not available for trips", "Buses"],
-    !routes.length && ["No routes added", "Create a route and its stops", "Routes & Stops"],
-    ...routes.filter((r) => r.stops.length < 2).map((r) => [`${r.name} has ${r.stops.length} stop(s)`, "A route needs at least 2", "Routes & Stops"]),
-    drivers < active && ["Not enough drivers", `${active} active buses, ${drivers} driver accounts`, "Drivers"],
-    !students && ["No student accounts", "Students cannot sign in yet", "Students"],
+    !buses.length && {
+      id: "no-buses",
+      title: "No buses registered",
+      note: "Add your first bus to start fleet operations",
+      page: "Buses",
+      level: "warn",
+    },
+    maintenance > 0 && {
+      id: "maintenance-buses",
+      title: `${maintenance} bus${maintenance > 1 ? "es" : ""} in maintenance`,
+      note: maintenance <= 3 ? `Plates: ${maintenancePlates}` : "Unavailable for active trips",
+      page: "Buses",
+      level: "warn",
+    },
+    inactive > 0 && {
+      id: "inactive-buses",
+      title: `${inactive} inactive bus${inactive > 1 ? "es" : ""}`,
+      note: "Currently excluded from active capacity",
+      page: "Buses",
+      level: "info",
+    },
+    !routes.length && {
+      id: "no-routes",
+      title: "No routes configured",
+      note: "Create a route and assign its stops",
+      page: "Routes & Stops",
+      level: "warn",
+    },
+    ...routes
+      .filter((r) => (r.stops?.length ?? 0) < 2)
+      .map((r) => ({
+        id: `route-stops-${r.id}`,
+        title: `${r.name} has ${r.stops?.length ?? 0} stop${(r.stops?.length ?? 0) === 1 ? "" : "s"}`,
+        note: "Recommended: at least 2 stops per route",
+        page: "Routes & Stops",
+        level: "warn",
+      })),
+    active > 0 && drivers === 0 && {
+      id: "no-drivers",
+      title: "No driver accounts registered",
+      note: `${active} active bus${active === 1 ? "" : "es"}, 0 driver accounts`,
+      page: "Drivers",
+      level: "warn",
+    },
+    !students && {
+      id: "no-students",
+      title: "No student accounts",
+      note: "Students cannot sign in until accounts are created",
+      page: "Students",
+      level: "info",
+    },
   ].filter(Boolean);
 
   return (
     <div className="grid">
       <section className="panel wide">
-        <h3>Fleet summary</h3>
+        <div className="panel-head">
+          <div>
+            <h3>Fleet &amp; Operations Summary</h3>
+            <p className="panel-sub">Live totals calculated from registered database records</p>
+          </div>
+        </div>
         <div className="kpis">
-          {kpis.map(([label, value, color]) => (
-            <div key={label} style={{ borderColor: color }}><span>{label}</span><strong>{value}</strong></div>
-          ))}
+          {kpis.map((item) => {
+            const KpiIcon = item.icon;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                className={`kpi-card tone-${item.tone}`}
+                onClick={() => go(item.target)}
+              >
+                <div className="kpi-top">
+                  <span>{item.label}</span>
+                  <KpiIcon size={16} aria-hidden="true" />
+                </div>
+                <strong>{item.value}</strong>
+                <small>{item.sub}</small>
+              </button>
+            );
+          })}
         </div>
       </section>
 
       <section className="panel two">
-        <h3>Seats by bus</h3>
-        {buses.length ? (
-          <div className="chart">
-            {buses.map((b) => (
-              <div className="col" key={b.id}>
-                <b>{b.capacity}</b>
-                <i className={b.status} style={{ height: `${(b.capacity / largest) * 150}px` }} />
-                <span>{b.plate_number}</span>
-              </div>
-            ))}
+        <div className="panel-head">
+          <div>
+            <h3>Seats by Bus</h3>
+            <p className="panel-sub">Passenger capacity per registered vehicle</p>
           </div>
-        ) : <p className="muted">Add a bus to see this chart.</p>}
-        <p className="legend"><i className="active" />Active <i className="maintenance" />Maintenance <i className="inactive" />Inactive</p>
+          {buses.length > 0 && (
+            <div className="legend-inline">
+              <span><i className="dot active" />Active</span>
+              <span><i className="dot maintenance" />Maintenance</span>
+              <span><i className="dot inactive" />Inactive</span>
+            </div>
+          )}
+        </div>
+
+        {buses.length ? (
+          <div className="chart-shell">
+            <div className="chart-axis" aria-hidden="true">
+              <span>{maxSeats}</span>
+              <span>{midSeats}</span>
+              <span>0</span>
+            </div>
+            <div className="chart">
+              {buses.map((b) => {
+                const heightPct = b.capacity > 0 ? Math.max(8, Math.round((b.capacity / maxSeats) * 100)) : 0;
+                const isHovered = hoveredBusId === b.id;
+                const statusLabel = STATUS_LABELS[b.status] || b.status;
+                return (
+                  <div
+                    className="col"
+                    key={b.id}
+                    tabIndex={0}
+                    aria-label={`${b.plate_number}: ${b.capacity} seats, ${statusLabel}`}
+                    onMouseEnter={() => setHoveredBusId(b.id)}
+                    onMouseLeave={() => setHoveredBusId(null)}
+                    onFocus={() => setHoveredBusId(b.id)}
+                    onBlur={() => setHoveredBusId(null)}
+                  >
+                    {isHovered && (
+                      <div className="chart-tooltip" role="status">
+                        <strong>{b.plate_number}</strong>
+                        <span>{b.capacity} seats · {statusLabel}</span>
+                      </div>
+                    )}
+                    <b>{b.capacity}</b>
+                    <div className="bar-track">
+                      <i className={b.status} style={{ height: `${heightPct}%` }} />
+                    </div>
+                    <span title={b.plate_number}>{b.plate_number}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="empty-box">
+            <Bus size={24} aria-hidden="true" />
+            <p>No buses registered yet.</p>
+            <button type="button" className="ghost" onClick={() => go("Buses")}>
+              Add first bus
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="panel">
-        <h3>Needs attention <em>{issues.length}</em></h3>
-        {issues.length ? issues.map(([title, note, page]) => (
-          <button className="alert" key={title} onClick={() => go(page)}>
-            <strong>{title}</strong><span>{note}</span>
-          </button>
-        )) : <p className="muted">Everything is set up.</p>}
+        <div className="panel-head">
+          <div>
+            <h3>Needs Attention</h3>
+            <p className="panel-sub">Operational checks from current records</p>
+          </div>
+          {issues.length > 0 && <span className="count-pill">{issues.length}</span>}
+        </div>
+
+        {issues.length ? (
+          <div className="alert-list">
+            {issues.map((issue) => (
+              <button
+                type="button"
+                className={`alert-item level-${issue.level}`}
+                key={issue.id}
+                onClick={() => go(issue.page)}
+              >
+                <AlertTriangle size={16} className="alert-icon" aria-hidden="true" />
+                <div className="alert-copy">
+                  <strong>{issue.title}</strong>
+                  <span>{issue.note}</span>
+                </div>
+                <ChevronRight size={16} className="alert-arrow" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-box success-box">
+            <CheckCircle2 size={24} aria-hidden="true" />
+            <p>Everything is configured. No operational issues found.</p>
+          </div>
+        )}
       </section>
 
       <section className="panel two">
-        <h3>Routes</h3>
-        {routes.length ? routes.map((r) => (
-          <div className="route" key={r.id}>
-            <p><strong>{r.name}</strong><span>{r.direction}, {r.stops.length} stops</span></p>
-            <ol>{r.stops.map((s) => <li key={s.id}>{s.name}</li>)}</ol>
+        <div className="panel-head">
+          <div>
+            <h3>Routes &amp; Stop Sequence</h3>
+            <p className="panel-sub">Configured campus routes and ordered stops</p>
           </div>
-        )) : <p className="muted">No routes yet.</p>}
+          <button type="button" className="ghost" onClick={() => go("Routes & Stops")}>
+            Manage routes
+          </button>
+        </div>
+
+        {routes.length ? (
+          <div className="route-list">
+            {routes.map((r) => {
+              const orderedStops = [...(r.stops || [])].sort((a, b) => a.stop_order - b.stop_order);
+              return (
+                <div className="route-card" key={r.id}>
+                  <div className="route-head">
+                    <div>
+                      <strong>{r.name}</strong>
+                      <span className="direction-pill">{r.direction}</span>
+                    </div>
+                    <small>
+                      <MapPin size={13} aria-hidden="true" /> {orderedStops.length} stop{orderedStops.length === 1 ? "" : "s"}
+                    </small>
+                  </div>
+                  {orderedStops.length ? (
+                    <ol className="route-stops">
+                      {orderedStops.map((s) => (
+                        <li key={s.id}>
+                          <span className="stop-order">#{s.stop_order}</span>
+                          <span>{s.name}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="muted route-empty">No stops added to this route yet.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="empty-box">
+            <Route size={24} aria-hidden="true" />
+            <p>No routes configured yet.</p>
+            <button type="button" className="ghost" onClick={() => go("Routes & Stops")}>
+              Create route
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="panel">
-        <h3>Bus status</h3>
-        {["active", "maintenance", "inactive"].map((status) => {
-          const percent = buses.length ? Math.round((count(status) / buses.length) * 100) : 0;
-          return (
-            <div className="meter" key={status}>
-              <p><span>{status}</span><strong>{count(status)} ({percent}%)</strong></p>
-              <div><i className={status} style={{ width: `${percent}%` }} /></div>
+        <div className="panel-head">
+          <div>
+            <h3>Bus Status</h3>
+            <p className="panel-sub">Availability breakdown across fleet</p>
+          </div>
+        </div>
+
+        {buses.length ? (
+          <>
+            <div className="meter-list">
+              {["active", "maintenance", "inactive"].map((status) => {
+                const qty = count(status);
+                const percent = Math.round((qty / buses.length) * 100);
+                return (
+                  <div className="meter" key={status}>
+                    <div className="meter-row">
+                      <span className={`status-badge ${status}`}>{STATUS_LABELS[status]}</span>
+                      <strong>{qty} ({percent}%)</strong>
+                    </div>
+                    <div className="meter-track">
+                      <i className={status} style={{ width: `${percent}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
+
+            <div className="fleet-mini">
+              <h4>Registered Vehicles</h4>
+              <ul>
+                {buses.slice(0, 5).map((b) => (
+                  <li key={b.id}>
+                    <span className="plate">{b.plate_number}</span>
+                    <span className="muted">{b.capacity} seats</span>
+                    <span className={`status-badge ${b.status}`}>{STATUS_LABELS[b.status] || b.status}</span>
+                  </li>
+                ))}
+              </ul>
+              {buses.length > 5 && (
+                <button type="button" className="ghost full-btn" onClick={() => go("Buses")}>
+                  View all {buses.length} buses
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="empty-box">
+            <Bus size={24} aria-hidden="true" />
+            <p>Add buses to view status distribution.</p>
+          </div>
+        )}
       </section>
     </div>
   );
