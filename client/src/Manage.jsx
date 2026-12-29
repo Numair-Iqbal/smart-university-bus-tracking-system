@@ -6,6 +6,10 @@ export default function Manage({ title, path, rows, fields, onChange, canEdit = 
   const [editing, setEditing] = useState(null);
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const shown = rows.filter((row) =>
+    fields.some((f) => String(row[f.key] ?? "").toLowerCase().includes(query.trim().toLowerCase()))
+  );
 
   async function run(action, success) {
     setBusy(true);
@@ -69,13 +73,17 @@ export default function Manage({ title, path, rows, fields, onChange, canEdit = 
       {rows.length === 0 ? (
         <p className="muted">No records yet. Use the form above to add one.</p>
       ) : (
+        <>
+        <input className="search" type="search" placeholder={`Search ${title.toLowerCase()}`} aria-label={`Search ${title}`}
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+        {shown.length === 0 && <p className="muted">No matching records.</p>}
         <div className="table-wrap">
           <table>
             <thead>
               <tr>{fields.filter((f) => f.type !== "password").map((f) => <th key={f.key}>{f.label}</th>)}<th>Actions</th></tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {shown.map((row) => (
                 <tr key={row.id}>
                   {fields.filter((f) => f.type !== "password").map((f) => <td key={f.key}>{row[f.key]}</td>)}
                   <td className="actions">
@@ -87,6 +95,7 @@ export default function Manage({ title, path, rows, fields, onChange, canEdit = 
             </tbody>
           </table>
         </div>
+        </>
       )}
     </section>
   );

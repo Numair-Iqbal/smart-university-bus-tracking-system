@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 import Manage from "./Manage.jsx";
+import Overview from "./Overview.jsx";
+import Icon from "./Icon.jsx";
 
-const PAGES = ["Overview", "Buses", "Routes & Stops", "Drivers", "Students"];
+const MENU = [["", ["Overview"]], ["Operations", ["Buses", "Routes & Stops"]], ["Accounts", ["Drivers", "Students"]]];
 const BUS = [
   { key: "plate_number", label: "Plate number" },
   { key: "capacity", label: "Capacity", type: "number", min: 1, max: 200 },
@@ -47,21 +49,7 @@ export default function Dashboard({ user, onLogout }) {
     const byRole = (role) => users.filter((u) => u.role === role);
     const route = routes.find((r) => String(r.id) === routeId) ?? routes[0];
 
-    if (page === "Overview") {
-      const cards = [
-        ["Buses", buses.length, `${buses.filter((b) => b.status === "active").length} active`],
-        ["Routes", routes.length, `${routes.reduce((sum, r) => sum + r.stops.length, 0)} stops`],
-        ["Drivers", byRole("driver").length, "registered accounts"],
-        ["Students", byRole("student").length, "registered accounts"],
-      ];
-      return (
-        <div className="cards">
-          {cards.map(([label, value, note]) => (
-            <div className="panel stat" key={label}><span>{label}</span><strong>{value}</strong><small>{note}</small></div>
-          ))}
-        </div>
-      );
-    }
+    if (page === "Overview") return <Overview buses={buses} routes={routes} users={users} go={setPage} />;
     if (page === "Buses") return <Manage title="Buses" path="/buses" rows={buses} fields={BUS} onChange={load} />;
     if (page === "Routes & Stops") {
       return (
@@ -91,18 +79,34 @@ export default function Dashboard({ user, onLogout }) {
   return (
     <div className="shell">
       <aside>
-        <h1>UL Bus Tracking</h1>
+        <div className="brand"><i>UL</i><div><h1>Bus Tracking</h1><small>University of Layyah</small></div></div>
         <nav>
-          {PAGES.map((p) => (
-            <button key={p} className={p === page ? "active" : ""} aria-current={p === page ? "page" : undefined}
-              onClick={() => setPage(p)}>{p}</button>
+          {MENU.map(([group, pages]) => (
+            <div key={group}>
+              {group && <p>{group}</p>}
+              {pages.map((p) => (
+                <button key={p} className={p === page ? "active" : ""} aria-current={p === page ? "page" : undefined}
+                  onClick={() => setPage(p)}><Icon name={p} />{p}</button>
+              ))}
+            </div>
           ))}
         </nav>
+        <div className="profile">
+          <i>{user.name[0]}</i>
+          <div><strong>{user.name}</strong><small>Admin</small></div>
+          <button className="ghost" onClick={onLogout}>Log out</button>
+        </div>
       </aside>
       <main>
         <header>
-          <h2>{page}</h2>
-          <div className="user"><span>{user.name} · Admin</span><button className="ghost" onClick={onLogout}>Log out</button></div>
+          <div>
+            <h2>{page === "Overview" ? `Welcome, ${user.name.split(" ")[0]}` : page}</h2>
+            <small>{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</small>
+          </div>
+          <div className="user">
+            <button className="ghost" onClick={load}>Refresh</button>
+            <button className="primary" onClick={() => setPage("Buses")}>Manage buses</button>
+          </div>
         </header>
         {error && <p className="error" role="alert">{error} <button className="ghost" onClick={load}>Retry</button></p>}
         {content()}
