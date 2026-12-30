@@ -1,4 +1,7 @@
+import { createServer } from "node:http";
 import express from "express";
+import jwt from "jsonwebtoken";
+import { Server } from "socket.io";
 import { pool } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import busRoutes from "./routes/buses.js";
@@ -12,6 +15,39 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+const server = createServer(app);
+const io = new Server(server, {
+  cors: { origin: true, credentials: true },
+});
+app.set("io", io);
+
+io.use(async (socket, next) => {
+  const raw = socket.handshake.auth?.token || "";
+  const token = raw.startsWith("Bearer ") ? raw.slice(7) : raw;
+  if (!token) return next(new Error("Login required"));
+
+  let payload;
+  try {
+    payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  } catch {
+    return next(new Error("Invalid or expired token"));
+  }
+
+  try {
+    const result = await pool.query("SELECT id, role FROM users WHERE id = $1", [payload.id]);
+    const user = result.rows[0];
+    if (!user || user.role !== "admin") return next(new Error("Access denied"));
+    socket.user = user;
+    next();
+  } catch {
+    next(new Error("Authentication check failed"));
+  }
+});
+
+io.on("connection", (socket) => {
+  socket.join("admins");
+});
+
 const PORT = process.env.PORT || 5000;
 
 app.use(express.json());
@@ -37,7 +73,7 @@ app.use((error, req, res, next) => {
   res.status(error.status || 500).json({ error: "Request failed" });
 });
 
-app.listen(PORT, (error) => {
+server.listen(PORT, (error) => {
   if (error) {
     console.error("Could not start server:", error.message);
     process.exit(1);

@@ -868,6 +868,7 @@ h3 em {
   box-shadow: 0 2px 10px rgb(15 23 42 / 0.12);
 }
 .trip-status-pill.is-active { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+.trip-status-pill.is-lost { background: #fffbeb; color: #92400e; border-color: #fde68a; }
 .map-floating-actions {
   display: inline-flex;
   align-items: center;
@@ -932,6 +933,7 @@ h3 em {
   box-shadow: 0 4px 12px rgb(37 99 235 / 0.45);
 }
 
+.bus-live-pin.is-lost .bus-icon-badge { background: #d97706; box-shadow: 0 4px 12px rgb(217 119 6 / 0.45); }
 .leg-dot.bus { background: var(--blue-600); border: 2px solid var(--navy-900); }
 
 /* Driver Mobile Screen */

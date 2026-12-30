@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Bus, LogOut, MapPin, Menu, RefreshCw, X } from "lucide-react";
+import { io } from "socket.io-client";
 import { api } from "./api.js";
 import Manage from "./Manage.jsx";
 import Overview from "./Overview.jsx";
@@ -33,12 +34,34 @@ const ACCOUNT = [
   { key: "password", label: "Password", type: "password", minLength: 10, maxLength: 72, hint: "10–72 characters", placeholder: "Minimum 10 characters" },
 ];
 
+const SIGNAL_TIMEOUT_MS = 30000;
+
+function pointTimeMs(point) {
+  const raw = point?.device_time || point?.recorded_at;
+  const parsed = raw ? Date.parse(raw) : NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function isNewerPoint(prev, next) {
+  if (!next || !Number.isFinite(Number(next.latitude)) || !Number.isFinite(Number(next.longitude))) {
+    return false;
+  }
+  if (!prev) return true;
+  const nextSeq = Number(next.seq) || 0;
+  const prevSeq = Number(prev.seq) || 0;
+  if (nextSeq > prevSeq) return true;
+  if (nextSeq < prevSeq) return false;
+  return pointTimeMs(next) > pointTimeMs(prev);
+}
+
 export default function Dashboard({ user, onLogout }) {
   const [page, setPage] = useState("Overview");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [routeId, setRouteId] = useState("");
   const [pickedCoords, setPickedCoords] = useState(null);
+  const [activeTrips, setActiveTrips] = useState({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [today] = useState(() =>
@@ -84,6 +107,77 @@ export default function Dashboard({ user, onLogout }) {
   }, [page, fetchAll, onLogout]);
 
   useEffect(() => {
+    if (page !== "Live Map") return;
+    let cancelled = false;
+
+    const loadActiveTrips = () => {
+      api("/trips/active")
+        .then((rows) => {
+          if (cancelled) return;
+          setActiveTrips((prev) => {
+            const next = {};
+            for (const row of rows) {
+              const key = String(row.id);
+              const existing = prev[key];
+              if (existing && !isNewerPoint(existing, row)) {
+                next[key] = existing;
+              } else {
+                next[key] = {
+                  ...row,
+                  trip_id: row.id,
+                  receivedAtMs: pointTimeMs(row) || Date.now(),
+                };
+              }
+            }
+            return next;
+          });
+        })
+        .catch((err) => {
+          if (!cancelled && err.status === 401) onLogout();
+        });
+    };
+
+    loadActiveTrips();
+
+    const token = sessionStorage.getItem("token");
+    const socket = io({ auth: { token } });
+
+    socket.on("connect", loadActiveTrips);
+    socket.on("bus:location", (point) => {
+      if (cancelled) return;
+      const key = String(point.trip_id);
+      setActiveTrips((prev) => {
+        const existing = prev[key];
+        if (!isNewerPoint(existing, point)) return prev;
+        return {
+          ...prev,
+          [key]: {
+            ...point,
+            receivedAtMs: Date.now(),
+          },
+        };
+      });
+    });
+
+    socket.on("bus:ended", ({ trip_id }) => {
+      if (cancelled) return;
+      setActiveTrips((prev) => {
+        const next = { ...prev };
+        delete next[String(trip_id)];
+        return next;
+      });
+    });
+
+    const clock = window.setInterval(() => setNowMs(Date.now()), 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(clock);
+      socket.disconnect();
+    };
+  }, [page, onLogout]);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (e) => {
       if (e.key === "Escape") setMenuOpen(false);
@@ -113,13 +207,35 @@ export default function Dashboard({ user, onLogout }) {
 
     if (page === "Overview") return <Overview buses={buses} routes={routes} users={users} go={navigate} />;
     if (page === "Live Map") {
+      const routeTrip = route
+        ? Object.values(activeTrips).find((t) => String(t.route_id) === String(route.id))
+        : null;
+      const hasPosition =
+        routeTrip &&
+        Number.isFinite(Number(routeTrip.latitude)) &&
+        Number.isFinite(Number(routeTrip.longitude));
+      const lastMs = routeTrip ? pointTimeMs(routeTrip) || routeTrip.receivedAtMs || 0 : 0;
+      const signalLost = Boolean(routeTrip && hasPosition && nowMs - lastMs >= SIGNAL_TIMEOUT_MS);
+      const updatedAt = lastMs ? new Date(lastMs).toLocaleTimeString() : "";
+
+      const liveBus = hasPosition
+        ? {
+            latitude: Number(routeTrip.latitude),
+            longitude: Number(routeTrip.longitude),
+            heading: routeTrip.heading,
+            label: routeTrip.plate_number,
+            updatedAt,
+            signalLost,
+          }
+        : null;
+
       return (
         <RouteMap
           mode="live"
           routes={routes}
           route={route}
           onSelectRoute={(id) => setRouteId(id)}
-          liveBus={null}
+          liveBus={liveBus}
         />
       );
     }

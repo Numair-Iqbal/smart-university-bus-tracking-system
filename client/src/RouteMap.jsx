@@ -260,9 +260,19 @@ export default function RouteMap({
               ) : (
                 <span className="map-status-chip">No routes configured</span>
               )}
-              <span className={`trip-status-pill ${liveBus ? "is-active" : ""}`}>
+              <span
+                className={`trip-status-pill ${
+                  liveBus ? (liveBus.signalLost ? "is-lost" : "is-active") : ""
+                }`}
+              >
                 <Radio size={13} aria-hidden="true" />
-                <span>{liveBus ? liveBus.label || "Active trip" : "No active trip"}</span>
+                <span>
+                  {!liveBus
+                    ? "No active trip"
+                    : liveBus.signalLost
+                      ? `Signal lost · ${liveBus.label}`
+                      : `${liveBus.label} · ${liveBus.updatedAt || "Live"}`}
+                </span>
               </span>
             </div>
           )}
@@ -320,6 +330,7 @@ export default function RouteMap({
             heading={liveBus?.heading}
             label={liveBus?.label}
             updatedAt={liveBus?.updatedAt}
+            signalLost={liveBus?.signalLost}
           />
         )}
       </div>

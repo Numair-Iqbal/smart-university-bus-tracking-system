@@ -73,7 +73,13 @@ router.post("/:id/end", driverOnly, async (req, res) => {
     [req.params.id, req.user.id]
   );
   if (!result.rows[0]) return res.status(404).json({ error: "Active trip not found" });
-  res.json(result.rows[0]);
+  const ended = result.rows[0];
+  req.app.get("io")?.to("admins").emit("bus:ended", {
+    trip_id: ended.id,
+    bus_id: ended.bus_id,
+    route_id: ended.route_id,
+  });
+  res.json(ended);
 });
 
 // Driver: record GPS point with sequence number (ignores duplicates)
@@ -106,10 +112,14 @@ router.post("/:id/locations", driverOnly, async (req, res) => {
   }
 
   const tripRes = await pool.query(
-    "SELECT id FROM trips WHERE id = $1 AND driver_id = $2 AND status = 'active'",
+    `SELECT t.id, t.bus_id, t.route_id, b.plate_number
+     FROM trips t
+     JOIN buses b ON b.id = t.bus_id
+     WHERE t.id = $1 AND t.driver_id = $2 AND t.status = 'active'`,
     [req.params.id, req.user.id]
   );
-  if (!tripRes.rows[0]) return res.status(404).json({ error: "Active trip not found" });
+  const trip = tripRes.rows[0];
+  if (!trip) return res.status(404).json({ error: "Active trip not found" });
 
   const normalizedHeading = heading === null || heading === undefined ? null : heading;
   const normalizedSpeed = speed === null || speed === undefined ? null : speed;
@@ -124,7 +134,22 @@ router.post("/:id/locations", driverOnly, async (req, res) => {
   if (insertRes.rowCount === 0) {
     return res.status(200).json({ saved: false, duplicate: true });
   }
-  res.status(201).json({ saved: true, duplicate: false, point: insertRes.rows[0] });
+  const point = insertRes.rows[0];
+  req.app.get("io")?.to("admins").emit("bus:location", {
+    trip_id: trip.id,
+    bus_id: trip.bus_id,
+    route_id: trip.route_id,
+    plate_number: trip.plate_number,
+    seq: point.seq,
+    latitude: point.latitude,
+    longitude: point.longitude,
+    heading: point.heading,
+    accuracy: point.accuracy,
+    speed: point.speed,
+    device_time: point.device_time,
+    recorded_at: point.recorded_at,
+  });
+  res.status(201).json({ saved: true, duplicate: false, point });
 });
 
 // Admin: list active trips with latest known location
