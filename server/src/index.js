@@ -3,6 +3,7 @@ import { pool } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import busRoutes from "./routes/buses.js";
 import routeRoutes from "./routes/routes.js";
+import tripRoutes from "./routes/trips.js";
 import userRoutes from "./routes/users.js";
 
 if (!process.env.JWT_SECRET) {
@@ -17,6 +18,7 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/buses", busRoutes);
 app.use("/api/routes", routeRoutes);
+app.use("/api/trips", tripRoutes);
 app.use("/api/users", userRoutes);
 
 app.get("/api/health", async (req, res) => {

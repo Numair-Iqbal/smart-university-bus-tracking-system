@@ -1,7 +1,8 @@
-import { Bus, GraduationCap, LayoutDashboard, Route, UserCheck } from "lucide-react";
+import { Bus, GraduationCap, LayoutDashboard, MapPinned, Route, UserCheck } from "lucide-react";
 
 const ICONS = {
   Overview: LayoutDashboard,
+  "Live Map": MapPinned,
   Buses: Bus,
   "Routes & Stops": Route,
   Drivers: UserCheck,

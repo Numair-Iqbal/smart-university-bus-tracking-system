@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "./api.js";
 import Dashboard from "./Dashboard.jsx";
+import DriverScreen from "./DriverScreen.jsx";
 import campus from "./assets/campus.jpg";
 
 export default function App() {
@@ -74,6 +75,7 @@ export default function App() {
   }
 
   if (user?.role === "admin") return <Dashboard user={user} onLogout={logout} />;
+  if (user?.role === "driver") return <DriverScreen user={user} onLogout={logout} />;
 
   return (
     <main className="login-page">

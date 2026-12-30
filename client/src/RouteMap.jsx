@@ -1,16 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { LocateFixed, MapPin, Maximize2, Minimize2 } from "lucide-react";
+import { LocateFixed, MapPin, Maximize2, Minimize2, Minus, Plus, Radio } from "lucide-react";
+import BusMarker from "./BusMarker.jsx";
 
 const DEFAULT_CENTER = [30.96, 70.94]; // University of Layyah default viewport
 
-export default function RouteMap({ route, pickedCoords, onPickCoords }) {
+export default function RouteMap({
+  mode = "editor",
+  routes = [],
+  route,
+  onSelectRoute = null,
+  pickedCoords = null,
+  onPickCoords = null,
+  liveBus = null,
+}) {
+  const isLive = mode === "live";
   const [expanded, setExpanded] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [layerGroup, setLayerGroup] = useState(null);
 
+  const stageRef = useRef(null);
   const containerRef = useRef(null);
   const mapRef = useRef(null);
-  const layerRef = useRef(null);
+  const stopLayerRef = useRef(null);
   const pickHandlerRef = useRef(onPickCoords);
 
   useEffect(() => {
@@ -25,7 +38,6 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
       zoomControl: false,
     });
 
-    L.control.zoom({ position: "bottomright" }).addTo(map);
     L.control.scale({ position: "bottomleft", imperial: false }).addTo(map);
 
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -33,7 +45,9 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
       maxZoom: 19,
     }).addTo(map);
 
-    const group = L.layerGroup().addTo(map);
+    const stopGroup = L.layerGroup().addTo(map);
+    const busGroup = L.layerGroup().addTo(map);
+
     map.on("click", (event) => {
       if (pickHandlerRef.current) {
         pickHandlerRef.current({
@@ -44,42 +58,73 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
     });
 
     mapRef.current = map;
-    layerRef.current = group;
+    stopLayerRef.current = stopGroup;
+    setLayerGroup(busGroup);
 
     return () => {
       map.remove();
       mapRef.current = null;
-      layerRef.current = null;
+      stopLayerRef.current = null;
+      setLayerGroup(null);
     };
   }, []);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const timer = window.setTimeout(() => map.invalidateSize(), 180);
+    const onFsChange = () => {
+      setIsFullscreen(document.fullscreenElement === stageRef.current);
+      window.setTimeout(() => mapRef.current?.invalidateSize(), 150);
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => mapRef.current?.invalidateSize(), 180);
     return () => window.clearTimeout(timer);
-  }, [expanded]);
+  }, [expanded, isFullscreen]);
+
+  async function toggleFullscreen() {
+    if (!isLive) {
+      setExpanded((prev) => !prev);
+      return;
+    }
+    const el = stageRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement === el) {
+        await document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      } else {
+        setExpanded((prev) => !prev);
+      }
+    } catch {
+      setExpanded((prev) => !prev);
+    }
+  }
 
   function fitRoute() {
     const map = mapRef.current;
     if (!map) return;
     const orderedStops = [...(route?.stops || [])].sort((a, b) => a.stop_order - b.stop_order);
     const points = orderedStops.map((s) => [Number(s.latitude), Number(s.longitude)]);
+    if (liveBus && Number.isFinite(Number(liveBus.latitude)) && Number.isFinite(Number(liveBus.longitude))) {
+      points.push([Number(liveBus.latitude), Number(liveBus.longitude)]);
+    }
     if (points.length === 1) map.setView(points[0], 16, { animate: true });
-    else if (points.length >= 2) map.fitBounds(points, { padding: [44, 44], maxZoom: 16 });
+    else if (points.length >= 2) map.fitBounds(points, { padding: [48, 48], maxZoom: 16 });
     else map.setView(DEFAULT_CENTER, 14, { animate: true });
   }
 
   useEffect(() => {
     const map = mapRef.current;
-    const group = layerRef.current;
+    const group = stopLayerRef.current;
     if (!map || !group) return;
 
     group.clearLayers();
     const orderedStops = [...(route?.stops || [])].sort((a, b) => a.stop_order - b.stop_order);
     const points = orderedStops.map((s) => [Number(s.latitude), Number(s.longitude)]);
 
-    // Dual-stroke Google Maps style route path
     if (points.length >= 2) {
       L.polyline(points, {
         color: "#1e3a8a",
@@ -121,16 +166,25 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
       });
 
       const roleTag = isOrigin ? "Origin · " : isDest ? "Destination · " : "";
-      L.marker(pos, { icon })
-        .bindPopup(
-          `<div class="gmap-popup">` +
-            `<div class="gmap-popup-tag">${roleTag}Stop #${s.stop_order}</div>` +
-            `<strong>${s.name}</strong>` +
-            `<div class="gmap-popup-meta">${Number(s.latitude).toFixed(5)}, ${Number(s.longitude).toFixed(5)}</div>` +
-            `<div class="gmap-popup-radius">Geofence: ${s.geofence_radius} m</div>` +
-          `</div>`
-        )
-        .addTo(group);
+      const marker = L.marker(pos, { icon }).bindPopup(
+        `<div class="gmap-popup">` +
+          `<div class="gmap-popup-tag">${roleTag}Stop #${s.stop_order}</div>` +
+          `<strong>${s.name}</strong>` +
+          `<div class="gmap-popup-meta">${Number(s.latitude).toFixed(5)}, ${Number(s.longitude).toFixed(5)}</div>` +
+          `<div class="gmap-popup-radius">Geofence: ${s.geofence_radius} m</div>` +
+        `</div>`
+      );
+
+      if (isLive) {
+        marker.bindTooltip(s.name, {
+          permanent: true,
+          direction: "top",
+          offset: [0, -16],
+          className: "stop-name-label",
+        });
+      }
+
+      marker.addTo(group);
     });
 
     if (pickedCoords) {
@@ -154,38 +208,84 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
     if (points.length === 1) {
       map.setView(points[0], 16);
     } else if (points.length >= 2) {
-      map.fitBounds(points, { padding: [44, 44], maxZoom: 16 });
+      map.fitBounds(points, { padding: [48, 48], maxZoom: 16 });
     } else if (!pickedCoords) {
       map.setView(DEFAULT_CENTER, 14);
     }
-  }, [route, pickedCoords]);
+  }, [route, pickedCoords, isLive]);
 
   const stopCount = route?.stops?.length ?? 0;
+  const fullState = isFullscreen || expanded;
 
   return (
-    <section className={`panel map-panel ${expanded ? "is-expanded" : ""}`}>
-      <div className="panel-head">
-        <div>
-          <h3>Route &amp; Stops Map</h3>
-          <p className="panel-sub">
-            {stopCount > 0
-              ? `${stopCount} stop${stopCount === 1 ? "" : "s"} plotted for ${route.name} (${route.direction}). Click map to pick coordinates.`
-              : "No stops on this route yet. Click anywhere on the map to pick coordinates."}
-          </p>
-        </div>
-        {pickedCoords && (
-          <span className="picked-pill">
-            <MapPin size={13} aria-hidden="true" />
-            <span className="mono">
-              {pickedCoords.latitude.toFixed(5)}, {pickedCoords.longitude.toFixed(5)}
+    <section className={`panel map-panel ${isLive ? "live-map-panel" : ""} ${expanded ? "is-expanded" : ""}`}>
+      {!isLive && (
+        <div className="panel-head">
+          <div>
+            <h3>Route &amp; Stops Map</h3>
+            <p className="panel-sub">
+              {stopCount > 0
+                ? `${stopCount} stop${stopCount === 1 ? "" : "s"} plotted for ${route.name} (${route.direction}). Click map to pick coordinates.`
+                : "No stops on this route yet. Click anywhere on the map to pick coordinates."}
+            </p>
+          </div>
+          {pickedCoords && (
+            <span className="picked-pill">
+              <MapPin size={13} aria-hidden="true" />
+              <span className="mono">
+                {pickedCoords.latitude.toFixed(5)}, {pickedCoords.longitude.toFixed(5)}
+              </span>
             </span>
-          </span>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      <div className="map-stage">
-        <div className="map-floating-bar">
+      <div ref={stageRef} className={`map-stage ${isFullscreen ? "is-fullscreen" : ""}`}>
+        <div className={`map-floating-bar ${isLive ? "is-live" : ""}`}>
+          {isLive && (
+            <div className="map-floating-left">
+              {routes.length > 0 ? (
+                <select
+                  className="map-route-select"
+                  aria-label="Select route on live map"
+                  value={route?.id ?? ""}
+                  onChange={(e) => onSelectRoute?.(e.target.value)}
+                >
+                  {routes.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({r.direction}) · {r.stops.length} stop{r.stops.length === 1 ? "" : "s"}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="map-status-chip">No routes configured</span>
+              )}
+              <span className={`trip-status-pill ${liveBus ? "is-active" : ""}`}>
+                <Radio size={13} aria-hidden="true" />
+                <span>{liveBus ? liveBus.label || "Active trip" : "No active trip"}</span>
+              </span>
+            </div>
+          )}
+
           <div className="map-floating-actions">
+            <button
+              type="button"
+              className="map-tool-btn"
+              onClick={() => mapRef.current?.zoomIn()}
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <Plus size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="map-tool-btn"
+              onClick={() => mapRef.current?.zoomOut()}
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <Minus size={15} aria-hidden="true" />
+            </button>
             <button
               type="button"
               className="map-tool-btn"
@@ -198,16 +298,30 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
             <button
               type="button"
               className="map-tool-btn"
-              onClick={() => setExpanded((prev) => !prev)}
-              title={expanded ? "Collapse map" : "Expand map"}
-              aria-label={expanded ? "Collapse map" : "Expand map"}
+              onClick={toggleFullscreen}
+              title={fullState ? "Exit fullscreen" : "Fullscreen map"}
+              aria-label={fullState ? "Exit fullscreen" : "Fullscreen map"}
             >
-              {expanded ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+              {fullState ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
             </button>
           </div>
         </div>
 
-        <div className="route-map-box" ref={containerRef} aria-label="Interactive route and stops map" />
+        <div
+          className={`route-map-box ${isLive ? "is-live" : ""}`}
+          ref={containerRef}
+          aria-label="Interactive route and stops map"
+        />
+
+        {isLive && (
+          <BusMarker
+            layerGroup={layerGroup}
+            position={liveBus}
+            heading={liveBus?.heading}
+            label={liveBus?.label}
+            updatedAt={liveBus?.updatedAt}
+          />
+        )}
       </div>
 
       <div className="map-legend">
@@ -215,7 +329,11 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
         <span><i className="leg-dot stop" />Stop</span>
         <span><i className="leg-dot dest" />Destination</span>
         <span><i className="leg-dot fence" />Geofence</span>
-        <span><i className="leg-dot picked" />Picked point</span>
+        {isLive ? (
+          <span><i className="leg-dot bus" />Active bus</span>
+        ) : (
+          <span><i className="leg-dot picked" />Picked point</span>
+        )}
       </div>
     </section>
   );

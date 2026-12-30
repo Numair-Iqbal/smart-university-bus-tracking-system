@@ -8,7 +8,7 @@ import Icon from "./Icon.jsx";
 
 const MENU = [
   ["", ["Overview"]],
-  ["Operations", ["Buses", "Routes & Stops"]],
+  ["Operations", ["Live Map", "Buses", "Routes & Stops"]],
   ["Accounts", ["Drivers", "Students"]],
 ];
 const BUS = [
@@ -112,6 +112,17 @@ export default function Dashboard({ user, onLogout }) {
     const route = routes.find((r) => String(r.id) === routeId) ?? routes[0];
 
     if (page === "Overview") return <Overview buses={buses} routes={routes} users={users} go={navigate} />;
+    if (page === "Live Map") {
+      return (
+        <RouteMap
+          mode="live"
+          routes={routes}
+          route={route}
+          onSelectRoute={(id) => setRouteId(id)}
+          liveBus={null}
+        />
+      );
+    }
     if (page === "Buses") {
       return (
         <Manage
@@ -296,7 +307,10 @@ export default function Dashboard({ user, onLogout }) {
             <div>
               {page !== "Overview" && (
                 <span className="breadcrumb">
-                  {page === "Buses" || page === "Routes & Stops" ? "Operations" : "Accounts"} / {page}
+                  {page === "Live Map" || page === "Buses" || page === "Routes & Stops"
+                    ? "Operations"
+                    : "Accounts"}{" "}
+                  / {page}
                 </span>
               )}
               <h2>{page === "Overview" ? "Transport Operations Overview" : page}</h2>
