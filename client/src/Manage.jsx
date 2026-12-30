@@ -161,7 +161,19 @@ export default function Manage({
     event.preventDefault();
     const form = event.target;
     const body = { ...extra, ...Object.fromEntries(new FormData(form)) };
-    fields.filter((f) => f.type === "number").forEach((f) => (body[f.key] = Number(body[f.key])));
+    for (const f of fields.filter((field) => field.type === "number")) {
+      const raw = String(body[f.key] ?? "").trim();
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num)) {
+        setMessage({ type: "error", text: `${f.label} must be a valid number.` });
+        return;
+      }
+      if ((f.min !== undefined && num < f.min) || (f.max !== undefined && num > f.max)) {
+        setMessage({ type: "error", text: `${f.label} must be between ${f.min} and ${f.max}.` });
+        return;
+      }
+      body[f.key] = num;
+    }
     if (editing) {
       fields
         .filter((f) => f.type === "password" && body[f.key] === "")

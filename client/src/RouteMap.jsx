@@ -3,7 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { LocateFixed, MapPin, Maximize2, Minimize2 } from "lucide-react";
 
-const DEFAULT_CENTER = [30.9612, 70.9428]; // University of Layyah default viewport
+const DEFAULT_CENTER = [30.96, 70.94]; // University of Layyah default viewport
 
 export default function RouteMap({ route, pickedCoords, onPickCoords }) {
   const [expanded, setExpanded] = useState(false);

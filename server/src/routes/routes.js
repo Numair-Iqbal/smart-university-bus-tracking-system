@@ -7,7 +7,8 @@ router.use(requireAuth);
 const adminOnly = requireRole("admin");
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
-const inRange = (value, min, max) => typeof value === "number" && value >= min && value <= max;
+const inRange = (value, min, max) =>
+  typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 
 function readRoute(body = {}) {
   const name = text(body.name);
@@ -28,8 +29,11 @@ function readStop(body = {}) {
   const { latitude, longitude, stop_order, geofence_radius = 200 } = body;
 
   if (!name || name.length > 100) return { error: "name is required (max 100 characters)" };
-  if (!inRange(latitude, -90, 90) || !inRange(longitude, -180, 180)) {
-    return { error: "valid latitude and longitude are required" };
+  if (!inRange(latitude, 23.5, 37.5)) {
+    return { error: "latitude must be a number from 23.5 to 37.5" };
+  }
+  if (!inRange(longitude, 60.5, 78)) {
+    return { error: "longitude must be a number from 60.5 to 78" };
   }
   if (!Number.isInteger(stop_order) || !inRange(stop_order, 1, 1000)) {
     return { error: "stop_order must be a whole number from 1 to 1000" };

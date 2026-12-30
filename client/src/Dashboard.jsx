@@ -22,8 +22,8 @@ const ROUTE = [
 ];
 const STOP = [
   { key: "name", label: "Stop name", maxLength: 100, placeholder: "e.g. Main Gate" },
-  { key: "latitude", label: "Latitude", type: "number", min: -90, max: 90, placeholder: "e.g. 30.96120", format: "coord" },
-  { key: "longitude", label: "Longitude", type: "number", min: -180, max: 180, placeholder: "e.g. 70.94280", format: "coord" },
+  { key: "latitude", label: "Latitude", type: "number", min: 23.5, max: 37.5, hint: "23.5–37.5", placeholder: "e.g. 30.96000", format: "coord" },
+  { key: "longitude", label: "Longitude", type: "number", min: 60.5, max: 78, hint: "60.5–78", placeholder: "e.g. 70.94000", format: "coord" },
   { key: "stop_order", label: "Order", type: "number", min: 1, max: 1000, placeholder: "1–1000", format: "order" },
   { key: "geofence_radius", label: "Radius (m)", type: "number", min: 100, max: 300, initial: 200, hint: "100–300 m", format: "meters" },
 ];
