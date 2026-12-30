@@ -1,38 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Layers, LocateFixed, MapPin, Maximize2, Minimize2 } from "lucide-react";
+import { LocateFixed, MapPin, Maximize2, Minimize2 } from "lucide-react";
 
 const DEFAULT_CENTER = [30.9612, 70.9428]; // University of Layyah default viewport
 
-const BASE_LAYERS = {
-  street: {
-    label: "Map",
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
-    maxZoom: 20,
-  },
-  satellite: {
-    label: "Satellite",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    attribution: "Tiles &copy; Esri",
-    maxZoom: 19,
-  },
-  clean: {
-    label: "Minimal",
-    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
-    maxZoom: 20,
-  },
-};
-
 export default function RouteMap({ route, pickedCoords, onPickCoords }) {
-  const [mapStyle, setMapStyle] = useState("street");
   const [expanded, setExpanded] = useState(false);
 
   const containerRef = useRef(null);
   const mapRef = useRef(null);
-  const tileRef = useRef(null);
   const layerRef = useRef(null);
   const pickHandlerRef = useRef(onPickCoords);
 
@@ -51,10 +28,9 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
     L.control.zoom({ position: "bottomright" }).addTo(map);
     L.control.scale({ position: "bottomleft", imperial: false }).addTo(map);
 
-    const cfg = BASE_LAYERS.street;
-    tileRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
     }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
@@ -73,22 +49,9 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
     return () => {
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
       layerRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (tileRef.current) map.removeLayer(tileRef.current);
-    const cfg = BASE_LAYERS[mapStyle] || BASE_LAYERS.street;
-    tileRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
-    }).addTo(map);
-    tileRef.current.bringToBack();
-  }, [mapStyle]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -222,19 +185,6 @@ export default function RouteMap({ route, pickedCoords, onPickCoords }) {
 
       <div className="map-stage">
         <div className="map-floating-bar">
-          <div className="map-layer-switch" role="group" aria-label="Map layer style">
-            <Layers size={14} className="layer-icon" aria-hidden="true" />
-            {Object.entries(BASE_LAYERS).map(([key, cfg]) => (
-              <button
-                key={key}
-                type="button"
-                className={mapStyle === key ? "active" : ""}
-                onClick={() => setMapStyle(key)}
-              >
-                {cfg.label}
-              </button>
-            ))}
-          </div>
           <div className="map-floating-actions">
             <button
               type="button"
