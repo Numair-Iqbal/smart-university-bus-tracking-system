@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ArrowUpDown,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   GraduationCap,
   Mail,
   Pencil,
@@ -41,6 +43,7 @@ function renderCell(field, value, row, isPrimary, roleBadge) {
   if (field.format === "seats") return `${value} seats`;
   if (field.format === "meters") return `${value} m`;
   if (field.format === "order") return <span className="order-badge">#{value}</span>;
+  if (field.format === "direction") return <span className="direction-pill">{value}</span>;
   if (field.format === "coord") {
     const num = Number(value);
     return Number.isFinite(num) ? <span className="mono">{num.toFixed(5)}</span> : value;
@@ -104,6 +107,8 @@ export default function Manage({
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState({ key: "", dir: "asc" });
+  const [pageIndex, setPageIndex] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const visibleFields = fields.filter((f) => f.type !== "password");
 
@@ -126,6 +131,11 @@ export default function Manage({
         return sort.dir === "asc" ? cmp : -cmp;
       })
     : filtered;
+
+  const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
+  const safePage = Math.min(pageIndex, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageRows = shown.slice(startIdx, startIdx + pageSize);
 
   useEffect(() => {
     if (!prefill || !formRef.current) return;
@@ -228,6 +238,7 @@ export default function Manage({
   function clearFilters() {
     setQuery("");
     setStatusFilter("all");
+    setPageIndex(1);
   }
 
   const hasFilters = Boolean(query.trim()) || statusFilter !== "all";
@@ -449,7 +460,7 @@ export default function Manage({
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((row) => {
+                  {pageRows.map((row) => {
                     const isSelected = selectedRowId !== null && selectedRowId === row.id;
                     return (
                       <tr
@@ -506,6 +517,61 @@ export default function Manage({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {shown.length > 0 && (
+            <div className="pagination-bar">
+              <span className="pagination-info">
+                Showing {startIdx + 1}–{Math.min(startIdx + pageRows.length, shown.length)} of {shown.length} entries
+              </span>
+              <div className="pagination-controls">
+                <button
+                  type="button"
+                  className="page-btn"
+                  onClick={() => setPageIndex(Math.max(1, safePage - 1))}
+                  disabled={safePage <= 1}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .slice(Math.max(0, safePage - 3), Math.min(totalPages, safePage + 2))
+                  .map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      className={`page-btn ${num === safePage ? "active" : ""}`}
+                      onClick={() => setPageIndex(num)}
+                      aria-current={num === safePage ? "page" : undefined}
+                    >
+                      {num}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className="page-btn"
+                  onClick={() => setPageIndex(Math.min(totalPages, safePage + 1))}
+                  disabled={safePage >= totalPages}
+                  aria-label="Next page"
+                >
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <label className="rows-per-page">
+                <span>Rows</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPageIndex(1);
+                  }}
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                </select>
+              </label>
             </div>
           )}
         </>

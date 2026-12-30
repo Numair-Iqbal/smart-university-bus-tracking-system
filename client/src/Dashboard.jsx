@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Bus, LogOut, MapPin, Menu, RefreshCw, X } from "lucide-react";
+import { AlertCircle, Bus, ChevronRight, GraduationCap, LogOut, MapPin, Menu, RefreshCw, Route, UserCheck, X } from "lucide-react";
 import { io } from "socket.io-client";
 import { api } from "./api.js";
 import Manage from "./Manage.jsx";
@@ -19,7 +19,7 @@ const BUS = [
 ];
 const ROUTE = [
   { key: "name", label: "Route name", maxLength: 100, placeholder: "e.g. City Campus Loop" },
-  { key: "direction", label: "Direction", maxLength: 50, placeholder: "e.g. Inbound" },
+  { key: "direction", label: "Direction", maxLength: 50, placeholder: "e.g. Inbound", format: "direction" },
 ];
 const STOP = [
   { key: "name", label: "Stop name", maxLength: 100, placeholder: "e.g. Main Gate" },
@@ -35,6 +35,22 @@ const ACCOUNT = [
 ];
 
 const SIGNAL_TIMEOUT_MS = 30000;
+
+const BUS_COLORS = [
+  "#2563eb", // Royal Blue
+  "#0f766e", // Teal
+  "#7c3aed", // Violet
+  "#d97706", // Amber
+  "#059669", // Emerald
+  "#be185d", // Rose
+  "#0369a1", // Sky Blue
+  "#4338ca", // Indigo
+];
+
+function busColorFor(busId) {
+  const n = Math.abs(Number(busId) || 0);
+  return BUS_COLORS[n % BUS_COLORS.length];
+}
 
 function pointTimeMs(point) {
   const raw = point?.device_time || point?.recorded_at;
@@ -207,27 +223,35 @@ export default function Dashboard({ user, onLogout }) {
 
     if (page === "Overview") return <Overview buses={buses} routes={routes} users={users} go={navigate} />;
     if (page === "Live Map") {
-      const routeTrip = route
-        ? Object.values(activeTrips).find((t) => String(t.route_id) === String(route.id))
-        : null;
-      const hasPosition =
-        routeTrip &&
-        Number.isFinite(Number(routeTrip.latitude)) &&
-        Number.isFinite(Number(routeTrip.longitude));
-      const lastMs = routeTrip ? pointTimeMs(routeTrip) || routeTrip.receivedAtMs || 0 : 0;
-      const signalLost = Boolean(routeTrip && hasPosition && nowMs - lastMs >= SIGNAL_TIMEOUT_MS);
-      const updatedAt = lastMs ? new Date(lastMs).toLocaleTimeString() : "";
+      const liveBuses = Object.values(activeTrips)
+        .map((t) => {
+          const tripId = String(t.trip_id ?? t.id);
+          const tripRoute = routes.find((r) => String(r.id) === String(t.route_id));
+          const lat = t.latitude !== null && t.latitude !== undefined ? Number(t.latitude) : NaN;
+          const lng = t.longitude !== null && t.longitude !== undefined ? Number(t.longitude) : NaN;
+          const hasPosition = Number.isFinite(lat) && Number.isFinite(lng);
+          const lastMs = pointTimeMs(t) || (hasPosition ? t.receivedAtMs || 0 : 0);
+          const signalLost = Boolean(hasPosition && nowMs - lastMs >= SIGNAL_TIMEOUT_MS);
+          const updatedAt = lastMs ? new Date(lastMs).toLocaleTimeString() : "";
 
-      const liveBus = hasPosition
-        ? {
-            latitude: Number(routeTrip.latitude),
-            longitude: Number(routeTrip.longitude),
-            heading: routeTrip.heading,
-            label: routeTrip.plate_number,
+          return {
+            trip_id: tripId,
+            bus_id: t.bus_id,
+            route_id: t.route_id,
+            plate_number: t.plate_number || `Bus #${t.bus_id}`,
+            route_name: t.route_name || tripRoute?.name || `Route #${t.route_id}`,
+            direction: t.direction || tripRoute?.direction || "",
+            color: busColorFor(t.bus_id),
+            hasPosition,
+            latitude: hasPosition ? lat : null,
+            longitude: hasPosition ? lng : null,
+            heading: t.heading,
             updatedAt,
+            lastMs,
             signalLost,
-          }
-        : null;
+          };
+        })
+        .sort((a, b) => a.plate_number.localeCompare(b.plate_number, undefined, { numeric: true }));
 
       return (
         <RouteMap
@@ -235,7 +259,7 @@ export default function Dashboard({ user, onLogout }) {
           routes={routes}
           route={route}
           onSelectRoute={(id) => setRouteId(id)}
-          liveBus={liveBus}
+          liveBuses={liveBuses}
         />
       );
     }
@@ -326,19 +350,55 @@ export default function Dashboard({ user, onLogout }) {
       );
     }
     const role = page === "Drivers" ? "driver" : "student";
+    const roleRows = byRole(role);
+    const totalStops = routes.reduce((sum, r) => sum + (r.stops?.length ?? 0), 0);
+    const statCards =
+      role === "driver"
+        ? [
+            { label: "Total drivers", value: roleRows.length, sub: "Registered accounts", icon: UserCheck, tone: "blue", hero: true },
+            { label: "Total buses", value: buses.length, sub: "Fleet vehicles", icon: Bus, tone: "blue" },
+            { label: "Configured routes", value: routes.length, sub: `${totalStops} stops mapped`, icon: Route, tone: "green" },
+          ]
+        : [
+            { label: "Total students", value: roleRows.length, sub: "Registered accounts", icon: GraduationCap, tone: "violet", hero: true },
+            { label: "Configured routes", value: routes.length, sub: "Campus routes", icon: Route, tone: "blue" },
+            { label: "Mapped stops", value: totalStops, sub: routes.length ? `Across ${routes.length} routes` : "No routes", icon: MapPin, tone: "green" },
+          ];
+
     return (
-      <Manage
-        key={role}
-        title={page}
-        singular={role}
-        subtitle={`Create, update, or remove ${role} accounts`}
-        path="/users"
-        rows={byRole(role)}
-        fields={ACCOUNT}
-        extra={{ role }}
-        roleBadge={role}
-        onChange={load}
-      />
+      <div className="mgmt-page-stack">
+        <div className="mgmt-stats">
+          {statCards.map((card) => {
+            const CardIcon = card.icon;
+            return (
+              <div key={card.label} className={`kpi-card static ${card.hero ? "is-hero" : ""}`}>
+                <div className="kpi-card-top">
+                  <span className={`kpi-icon tone-${card.tone}`}>
+                    <CardIcon size={20} strokeWidth={1.9} aria-hidden="true" />
+                  </span>
+                </div>
+                <span className="kpi-label">{card.label}</span>
+                <div className="kpi-value-row">
+                  <strong>{card.value}</strong>
+                  <small>{card.sub}</small>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <Manage
+          key={role}
+          title={page}
+          singular={role}
+          subtitle={`Create, update, or remove ${role} accounts`}
+          path="/users"
+          rows={roleRows}
+          fields={ACCOUNT}
+          extra={{ role }}
+          roleBadge={role}
+          onChange={load}
+        />
+      </div>
     );
   }
 
@@ -394,22 +454,24 @@ export default function Dashboard({ user, onLogout }) {
             </div>
           ))}
         </nav>
-        <div className="profile-box">
-          <div className="profile">
-            <i aria-hidden="true">{user.name?.[0]?.toUpperCase() || "A"}</i>
-            <div className="profile-info">
-              <strong title={user.name}>{user.name}</strong>
-              <small>Transport Admin</small>
-            </div>
+        <div className="sidebar-track-card">
+          <p>Track buses in real time</p>
+          <div className="sidebar-track-art" aria-hidden="true">
+            <Bus size={26} />
+            <MapPin size={18} />
           </div>
-          <button type="button" className="logout-btn" onClick={onLogout}>
-            <LogOut size={15} aria-hidden="true" />
-            <span>Sign out</span>
+          <button
+            type="button"
+            className="sidebar-track-btn"
+            onClick={() => navigate("Live Map")}
+          >
+            <span>Track Now</span>
+            <ChevronRight size={15} aria-hidden="true" />
           </button>
         </div>
       </aside>
-      <main>
-        <header>
+      <main className="main-area">
+        <header className="topbar">
           <div className="header-left">
             <button
               type="button"
@@ -433,29 +495,44 @@ export default function Dashboard({ user, onLogout }) {
               <small>{page === "Overview" ? `University of Layyah · ${today}` : today}</small>
             </div>
           </div>
-          <div className="user">
-            <button type="button" className="ghost" onClick={load} disabled={refreshing}>
-              <RefreshCw size={15} className={refreshing ? "spin" : ""} aria-hidden="true" />
+          <div className="topbar-right">
+            <button type="button" className="ghost btn-sm" onClick={load} disabled={refreshing}>
+              <RefreshCw size={14} className={refreshing ? "spin" : ""} aria-hidden="true" />
               <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
             </button>
-            {page !== "Buses" && (
-              <button type="button" className="primary" onClick={() => navigate("Buses")}>
-                <Bus size={15} aria-hidden="true" />
-                <span>Manage buses</span>
-              </button>
-            )}
+            <div className="topbar-profile">
+              <span className="topbar-avatar" aria-hidden="true">
+                {user.name?.[0]?.toUpperCase() || "A"}
+              </span>
+              <div className="topbar-profile-info">
+                <strong title={user.name}>{user.name}</strong>
+                <small>Transport Admin</small>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="ghost btn-sm topbar-logout"
+              onClick={onLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={15} aria-hidden="true" />
+              <span className="topbar-logout-text">Sign out</span>
+            </button>
           </div>
         </header>
-        {error && (
-          <p className="error banner-error" role="alert">
-            <AlertCircle size={16} aria-hidden="true" />
-            <span>{error}</span>
-            <button type="button" className="ghost" onClick={load} disabled={refreshing}>
-              Retry
-            </button>
-          </p>
-        )}
-        {content()}
+        <div className="page-body">
+          {error && (
+            <p className="error banner-error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{error}</span>
+              <button type="button" className="ghost" onClick={load} disabled={refreshing}>
+                Retry
+              </button>
+            </p>
+          )}
+          {content()}
+        </div>
       </main>
     </div>
   );

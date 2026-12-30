@@ -9,8 +9,8 @@ const ICONS = {
   Students: GraduationCap,
 };
 
-export default function Icon({ name, size = 18 }) {
+export default function Icon({ name, size = 20 }) {
   const Component = ICONS[name];
   if (!Component) return null;
-  return <Component size={size} strokeWidth={1.85} aria-hidden="true" />;
+  return <Component size={size} strokeWidth={1.9} aria-hidden="true" />;
 }

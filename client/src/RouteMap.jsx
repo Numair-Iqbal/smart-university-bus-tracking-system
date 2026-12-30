@@ -1,10 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { LocateFixed, MapPin, Maximize2, Minimize2, Minus, Plus, Radio } from "lucide-react";
+import { Bus, LocateFixed, MapPin, Maximize2, Minimize2, Minus, Plus, Radio } from "lucide-react";
 import BusMarker from "./BusMarker.jsx";
 
 const DEFAULT_CENTER = [30.96, 70.94]; // University of Layyah default viewport
+
+const LABEL_SLOTS = [
+  { direction: "top", offset: [0, -28] },
+  { direction: "bottom", offset: [0, 28] },
+  { direction: "right", offset: [24, 0] },
+  { direction: "left", offset: [-24, 0] },
+  { direction: "top", offset: [0, -52] },
+  { direction: "bottom", offset: [0, 52] },
+];
+
+// Spread bus number labels into nearby slots when two or more buses are close together
+function computeLabelPlacements(map, buses) {
+  const placements = {};
+  if (!map || buses.length === 0) return placements;
+
+  const placed = [];
+  for (const bus of buses) {
+    if (!bus.hasPosition) continue;
+    const pt = map.latLngToContainerPoint([bus.latitude, bus.longitude]);
+    let chosenSlot = LABEL_SLOTS[0];
+
+    for (const slot of LABEL_SLOTS) {
+      const lx = pt.x + slot.offset[0];
+      const ly = pt.y + slot.offset[1];
+      const collides = placed.some((p) => Math.abs(p.x - lx) < 72 && Math.abs(p.y - ly) < 24);
+      if (!collides) {
+        chosenSlot = slot;
+        break;
+      }
+    }
+
+    placed.push({ x: pt.x + chosenSlot.offset[0], y: pt.y + chosenSlot.offset[1] });
+    placements[bus.trip_id] = chosenSlot;
+  }
+
+  return placements;
+}
 
 export default function RouteMap({
   mode = "editor",
@@ -13,12 +50,15 @@ export default function RouteMap({
   onSelectRoute = null,
   pickedCoords = null,
   onPickCoords = null,
-  liveBus = null,
+  liveBuses = [],
 }) {
   const isLive = mode === "live";
   const [expanded, setExpanded] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mapInstance, setMapInstance] = useState(null);
   const [layerGroup, setLayerGroup] = useState(null);
+  const [focusedTripId, setFocusedTripId] = useState(null);
+  const [zoomLevel, setZoomLevel] = useState(14);
 
   const stageRef = useRef(null);
   const containerRef = useRef(null);
@@ -29,6 +69,20 @@ export default function RouteMap({
   useEffect(() => {
     pickHandlerRef.current = onPickCoords;
   }, [onPickCoords]);
+
+  const positionedBuses = useMemo(
+    () => liveBuses.filter((b) => b.hasPosition),
+    [liveBuses]
+  );
+
+  // Derive active focused bus safely (automatically clears if trip ends)
+  const focusedBus = useMemo(
+    () =>
+      focusedTripId
+        ? liveBuses.find((b) => String(b.trip_id) === String(focusedTripId)) || null
+        : null,
+    [focusedTripId, liveBuses]
+  );
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -57,14 +111,24 @@ export default function RouteMap({
       }
     });
 
+    map.on("zoomend", () => {
+      setZoomLevel(map.getZoom());
+    });
+
+    map.on("dragstart", () => {
+      setFocusedTripId(null);
+    });
+
     mapRef.current = map;
     stopLayerRef.current = stopGroup;
+    setMapInstance(map);
     setLayerGroup(busGroup);
 
     return () => {
       map.remove();
       mapRef.current = null;
       stopLayerRef.current = null;
+      setMapInstance(null);
       setLayerGroup(null);
     };
   }, []);
@@ -82,6 +146,49 @@ export default function RouteMap({
     const timer = window.setTimeout(() => mapRef.current?.invalidateSize(), 180);
     return () => window.clearTimeout(timer);
   }, [expanded, isFullscreen]);
+
+  // Smoothly follow the selected bus as new GPS updates arrive
+  const focusedLat = focusedBus?.latitude ?? null;
+  const focusedLng = focusedBus?.longitude ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!isLive || !map || focusedLat === null || focusedLng === null) return;
+    map.panTo([focusedLat, focusedLng], { animate: true, duration: 0.65 });
+  }, [isLive, focusedLat, focusedLng]);
+
+  const handleSelectBus = useCallback(
+    (tripId) => {
+      const bus = liveBuses.find((b) => String(b.trip_id) === String(tripId));
+      if (!bus) return;
+      setFocusedTripId(bus.trip_id);
+      if (bus.route_id && onSelectRoute && String(bus.route_id) !== String(route?.id)) {
+        onSelectRoute(String(bus.route_id));
+      }
+      if (bus.hasPosition && mapRef.current) {
+        mapRef.current.flyTo([bus.latitude, bus.longitude], Math.max(mapRef.current.getZoom(), 16), {
+          duration: 0.6,
+        });
+      }
+    },
+    [liveBuses, onSelectRoute, route?.id]
+  );
+
+  function showAllBuses() {
+    setFocusedTripId(null);
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (positionedBuses.length === 1) {
+      map.setView([positionedBuses[0].latitude, positionedBuses[0].longitude], 16, { animate: true });
+      return;
+    }
+    if (positionedBuses.length >= 2) {
+      const points = positionedBuses.map((b) => [b.latitude, b.longitude]);
+      map.fitBounds(points, { padding: [56, 56], maxZoom: 16 });
+      return;
+    }
+    fitRoute();
+  }
 
   async function toggleFullscreen() {
     if (!isLive) {
@@ -108,8 +215,10 @@ export default function RouteMap({
     if (!map) return;
     const orderedStops = [...(route?.stops || [])].sort((a, b) => a.stop_order - b.stop_order);
     const points = orderedStops.map((s) => [Number(s.latitude), Number(s.longitude)]);
-    if (liveBus && Number.isFinite(Number(liveBus.latitude)) && Number.isFinite(Number(liveBus.longitude))) {
-      points.push([Number(liveBus.latitude), Number(liveBus.longitude)]);
+    for (const b of positionedBuses) {
+      if (!route || String(b.route_id) === String(route.id)) {
+        points.push([b.latitude, b.longitude]);
+      }
     }
     if (points.length === 1) map.setView(points[0], 16, { animate: true });
     else if (points.length >= 2) map.fitBounds(points, { padding: [48, 48], maxZoom: 16 });
@@ -212,12 +321,20 @@ export default function RouteMap({
     } else if (!pickedCoords) {
       map.setView(DEFAULT_CENTER, 14);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route, pickedCoords, isLive]);
+
+  const labelPlacements = useMemo(() => {
+    void zoomLevel;
+    return computeLabelPlacements(mapInstance, positionedBuses);
+  }, [mapInstance, positionedBuses, zoomLevel]);
 
   const stopCount = route?.stops?.length ?? 0;
   const fullState = isFullscreen || expanded;
+  const activeCount = liveBuses.length;
+  const lostCount = positionedBuses.filter((b) => b.signalLost).length;
 
-  return (
+  const mapNode = (
     <section className={`panel map-panel ${isLive ? "live-map-panel" : ""} ${expanded ? "is-expanded" : ""}`}>
       {!isLive && (
         <div className="panel-head">
@@ -262,16 +379,18 @@ export default function RouteMap({
               )}
               <span
                 className={`trip-status-pill ${
-                  liveBus ? (liveBus.signalLost ? "is-lost" : "is-active") : ""
+                  activeCount === 0 ? "" : lostCount === activeCount && positionedBuses.length > 0 ? "is-lost" : "is-active"
                 }`}
               >
                 <Radio size={13} aria-hidden="true" />
                 <span>
-                  {!liveBus
+                  {activeCount === 0
                     ? "No active trip"
-                    : liveBus.signalLost
-                      ? `Signal lost · ${liveBus.label}`
-                      : `${liveBus.label} · ${liveBus.updatedAt || "Live"}`}
+                    : focusedBus
+                      ? focusedBus.signalLost
+                        ? `Signal lost · ${focusedBus.plate_number}`
+                        : `Following ${focusedBus.plate_number}`
+                      : `${activeCount} active bus${activeCount === 1 ? "" : "es"}`}
                 </span>
               </span>
             </div>
@@ -299,9 +418,9 @@ export default function RouteMap({
             <button
               type="button"
               className="map-tool-btn"
-              onClick={fitRoute}
-              title="Recenter map to route"
-              aria-label="Recenter map to route"
+              onClick={isLive ? showAllBuses : fitRoute}
+              title={isLive ? "Show all active buses" : "Recenter map to route"}
+              aria-label={isLive ? "Show all active buses" : "Recenter map to route"}
             >
               <LocateFixed size={15} aria-hidden="true" />
             </button>
@@ -323,16 +442,29 @@ export default function RouteMap({
           aria-label="Interactive route and stops map"
         />
 
-        {isLive && (
-          <BusMarker
-            layerGroup={layerGroup}
-            position={liveBus}
-            heading={liveBus?.heading}
-            label={liveBus?.label}
-            updatedAt={liveBus?.updatedAt}
-            signalLost={liveBus?.signalLost}
-          />
-        )}
+        {isLive &&
+          positionedBuses.map((bus) => {
+            const slot = labelPlacements[bus.trip_id] || LABEL_SLOTS[0];
+            return (
+              <BusMarker
+                key={bus.trip_id}
+                map={mapInstance}
+                layerGroup={layerGroup}
+                tripId={bus.trip_id}
+                position={bus}
+                heading={bus.heading}
+                color={bus.color}
+                label={bus.plate_number}
+                routeLabel={bus.direction ? `${bus.route_name} (${bus.direction})` : bus.route_name}
+                updatedAt={bus.updatedAt}
+                signalLost={bus.signalLost}
+                isFocused={String(focusedTripId) === String(bus.trip_id)}
+                labelOffset={slot.offset}
+                labelDirection={slot.direction}
+                onSelect={handleSelectBus}
+              />
+            );
+          })}
       </div>
 
       <div className="map-legend">
@@ -341,11 +473,94 @@ export default function RouteMap({
         <span><i className="leg-dot dest" />Destination</span>
         <span><i className="leg-dot fence" />Geofence</span>
         {isLive ? (
-          <span><i className="leg-dot bus" />Active bus</span>
+          <>
+            <span><i className="leg-dot bus" />Active bus</span>
+            <span><i className="leg-dot lost" />Signal lost</span>
+          </>
         ) : (
           <span><i className="leg-dot picked" />Picked point</span>
         )}
       </div>
     </section>
+  );
+
+  if (!isLive) return mapNode;
+
+  return (
+    <div className="live-map-layout">
+      {mapNode}
+
+      <section className="panel bus-side-panel" aria-label="Active buses">
+        <div className="bus-side-head">
+          <div>
+            <h3>Active Buses</h3>
+            <span className="bus-side-count">
+              {activeCount} running
+            </span>
+          </div>
+          <button
+            type="button"
+            className="ghost btn-sm"
+            onClick={showAllBuses}
+            disabled={positionedBuses.length === 0 && !focusedTripId}
+          >
+            Show all
+          </button>
+        </div>
+
+        {liveBuses.length === 0 ? (
+          <div className="bus-side-empty">
+            <Bus size={24} aria-hidden="true" />
+            <strong>No active trips</strong>
+            <p>Active buses appear here automatically when drivers start a trip.</p>
+          </div>
+        ) : (
+          <ul className="bus-side-list">
+            {liveBuses.map((bus) => {
+              const isSelected = String(focusedTripId) === String(bus.trip_id);
+              const statusClass = !bus.hasPosition
+                ? "is-waiting"
+                : bus.signalLost
+                  ? "is-lost"
+                  : "is-live";
+              const statusText = !bus.hasPosition
+                ? "Waiting GPS"
+                : bus.signalLost
+                  ? "Signal lost"
+                  : "Live";
+
+              return (
+                <li key={bus.trip_id}>
+                  <button
+                    type="button"
+                    className={`bus-list-item ${isSelected ? "is-selected" : ""}`}
+                    onClick={() => handleSelectBus(bus.trip_id)}
+                  >
+                    <span
+                      className="bus-color-dot"
+                      style={{ background: bus.signalLost ? "#64748b" : bus.color }}
+                      aria-hidden="true"
+                    />
+                    <div className="bus-list-body">
+                      <div className="bus-list-top">
+                        <strong>{bus.plate_number}</strong>
+                        <span className={`bus-status-tag ${statusClass}`}>{statusText}</span>
+                      </div>
+                      <span className="bus-list-route">
+                        {bus.direction ? `${bus.route_name} (${bus.direction})` : bus.route_name}
+                      </span>
+                      <span className="bus-list-meta">
+                        {bus.updatedAt ? `Updated ${bus.updatedAt}` : "No GPS fix yet"}
+                        {isSelected ? " · Following" : ""}
+                      </span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
