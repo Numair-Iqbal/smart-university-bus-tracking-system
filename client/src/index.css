@@ -1309,88 +1309,275 @@ h3 em {
   .bus-side-panel { max-height: none; }
 }
 
+/* Student Portal */
+.student-shell {
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+}
+.student-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.student-brand h1 { font-size: 1.04rem; font-weight: 700; color: var(--navy-900); }
+.student-brand small { color: var(--text-muted); font-size: 0.76rem; }
+.student-body { flex: 1; margin: 0 auto; }
+
 /* Driver Mobile Screen */
 .driver-shell {
   min-height: 100vh;
   display: grid;
-  place-items: start center;
-  padding: 20px 16px;
-  background: var(--bg-canvas);
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 15% 15%, rgb(37 99 235 / 0.08), transparent 40%),
+    radial-gradient(circle at 85% 85%, rgb(15 23 42 / 0.07), transparent 40%),
+    var(--bg-canvas);
 }
 .driver-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 470px;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 20px;
-  box-shadow: var(--shadow-md);
-  display: grid;
-  gap: 16px;
+  border: 1px solid rgb(226 232 240 / 0.9);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 20px 44px rgb(15 23 42 / 0.1), 0 2px 6px rgb(15 23 42 / 0.04);
 }
-.driver-head {
+.driver-hero {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 0;
+  padding: 20px 22px;
+  margin: 0;
+  background-color: #1e3a8a;
+  background-image:
+    radial-gradient(rgb(255 255 255 / 0.08) 1.5px, transparent 1.5px),
+    linear-gradient(140deg, #1e3a8a 0%, #0f172a 100%);
+  background-size: 16px 16px, 100% 100%;
+  color: #fff;
 }
-.driver-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.driver-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .driver-brand-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1e3a8a;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+  flex-shrink: 0;
+}
+.driver-brand h1 { font-size: 1.05rem; font-weight: 700; color: #fff; line-height: 1.2; }
+.driver-brand small { font-size: 0.76rem; color: #bfdbfe; }
+.driver-logout-btn {
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  color: #fff;
+  flex-shrink: 0;
+}
+.driver-logout-btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.24);
+  border-color: rgb(255 255 255 / 0.35);
+}
+
+.driver-body {
+  padding: 20px 22px 22px;
+  display: grid;
+  gap: 16px;
+}
+
+.driver-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.driver-avatar {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: var(--blue-600);
-  color: #fff;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 700;
+  font-size: 0.88rem;
   flex-shrink: 0;
 }
-.driver-brand h1 { font-size: 1rem; font-weight: 700; }
+.driver-profile-meta { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.driver-profile-meta strong {
+  font-size: 0.9rem;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.driver-profile-meta small { font-size: 0.74rem; color: #64748b; }
+.driver-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  flex-shrink: 0;
+}
+.driver-live-chip i { width: 7px; height: 7px; border-radius: 999px; background: #94a3b8; }
+.driver-live-chip.is-active { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+.driver-live-chip.is-active i { background: #16a34a; }
+
+.driver-alert { margin-bottom: 0; }
+.driver-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 16px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 .driver-trip-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
 }
 .driver-trip-banner.is-active {
   background: #ecfdf5;
-  border-color: #bbf7d0;
+  border-color: #a7f3d0;
   color: #166534;
 }
-.driver-trip-banner div { display: grid; gap: 2px; }
-.driver-trip-banner strong { font-size: 0.9rem; color: var(--navy-900); }
-.driver-trip-banner.is-active strong { color: #166534; }
-.driver-fields { display: grid; gap: 12px; }
-.label-inline { display: inline-flex; align-items: center; gap: 6px; }
-.driver-btn { width: 100%; padding: 13px 16px; font-size: 0.95rem; border-radius: 10px; }
-.driver-gps-box {
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
+.driver-trip-icon {
   display: grid;
-  gap: 6px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: #e2e8f0;
+  color: #475569;
+  flex-shrink: 0;
+}
+.driver-trip-banner.is-active .driver-trip-icon {
+  background: #d1fae5;
+  color: #15803d;
+}
+.driver-trip-copy { display: grid; gap: 2px; min-width: 0; }
+.driver-trip-copy strong { font-size: 0.92rem; color: #0f172a; }
+.driver-trip-banner.is-active .driver-trip-copy strong { color: #14532d; }
+.driver-trip-copy small { font-size: 0.78rem; color: #64748b; }
+.driver-trip-banner.is-active .driver-trip-copy small { color: #166534; }
+
+.driver-fields { display: grid; gap: 12px; }
+.driver-field-label select {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  font-weight: 500;
+}
+.driver-field-label select:disabled {
+  background: #f8fafc;
+  color: #475569;
+  cursor: not-allowed;
+}
+.label-inline { display: inline-flex; align-items: center; gap: 6px; color: #334155; }
+
+.driver-btn {
+  width: 100%;
+  padding: 13px 18px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgb(15 23 42 / 0.14);
+}
+.driver-btn:active:not(:disabled) { transform: translateY(1px); }
+.driver-start-btn { background: #1e3a8a; color: #fff; }
+.driver-start-btn:hover:not(:disabled) { background: #1e40af; }
+
+.driver-gps-box {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: grid;
+  gap: 8px;
 }
 .driver-gps-box.state-ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
 .driver-gps-box.state-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.driver-gps-box.state-wait { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
 .driver-gps-box.state-error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
-.gps-head { display: flex; align-items: center; gap: 7px; font-size: 0.86rem; }
-.driver-gps-box p { margin: 0; font-size: 0.82rem; }
-.gps-meta {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
+
+.gps-head-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gps-head { display: flex; align-items: center; gap: 7px; font-size: 0.88rem; }
+.gps-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+.gps-pill.state-ok { background: #dcfce7; color: #15803d; }
+.gps-pill.state-warn { background: #fef3c7; color: #92400e; }
+.gps-pill.state-wait { background: #dbeafe; color: #1d4ed8; }
+.gps-pill.state-error { background: #fee2e2; color: #b91c1c; }
+
+.driver-gps-box p { margin: 0; font-size: 0.82rem; line-height: 1.45; }
+
+.gps-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid rgb(15 23 42 / 0.08);
-  font-size: 0.76rem;
+}
+.gps-metric {
+  background: rgb(255 255 255 / 0.78);
+  border: 1px solid rgb(15 23 42 / 0.06);
+  border-radius: 10px;
+  padding: 7px 10px;
+  display: grid;
+  gap: 2px;
+}
+.gps-metric.wide { grid-column: 1 / -1; }
+.gps-metric span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  color: #64748b;
+  font-weight: 600;
+}
+.gps-metric strong { font-size: 0.82rem; color: #0f172a; font-variant-numeric: tabular-nums; }
+
+.driver-footnote {
+  margin: 0;
+  text-align: center;
+  font-size: 0.74rem;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+@media (max-width: 480px) {
+  .driver-shell { padding: 14px 12px; place-items: start center; }
+  .driver-hero { padding: 16px 18px; }
+  .driver-body { padding: 16px 18px 18px; }
 }
 
 @media (max-width: 640px) {

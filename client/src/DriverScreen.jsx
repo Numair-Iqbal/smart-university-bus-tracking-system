@@ -3,8 +3,11 @@ import {
   AlertCircle,
   Bus,
   CheckCircle2,
+  Clock,
+  Crosshair,
   Loader2,
   LogOut,
+  MapPin,
   Navigation,
   Play,
   Radio,
@@ -17,6 +20,22 @@ const SEND_INTERVAL_MS = 5000;
 const MAX_ACCURACY_METERS = 50;
 const MAX_FIX_AGE_MS = 15000;
 
+function formatGeoError(geoErr) {
+  if (!geoErr) return "Unable to read GPS location.";
+  if (geoErr.code === 1) return "Location permission denied. Allow GPS access in your browser settings.";
+  if (geoErr.code === 2) return "Location unavailable right now. Make sure GPS is turned on.";
+  if (geoErr.code === 3) return "GPS signal timed out. Move closer to an open area — retrying automatically.";
+  return geoErr.message || "Unable to read GPS location.";
+}
+
+const GPS_BADGE_LABELS = {
+  idle: "Standby",
+  wait: "Waiting",
+  ok: "Live",
+  warn: "Weak signal",
+  error: "Signal issue",
+};
+
 export default function DriverScreen({ user, onLogout }) {
   const [buses, setBuses] = useState([]);
   const [routes, setRoutes] = useState([]);
@@ -28,10 +47,11 @@ export default function DriverScreen({ user, onLogout }) {
   const [error, setError] = useState("");
 
   const geoSupported = typeof navigator !== "undefined" && Boolean(navigator.geolocation);
-  const [gpsStatus, setGpsStatus] = useState({ state: "idle", text: "Start a trip to begin GPS tracking" });
+  const [gpsStatus, setGpsStatus] = useState({ state: "idle", text: "Start a trip to begin sending live GPS updates." });
   const [lastSent, setLastSent] = useState(null);
   const seqRef = useRef(0);
   const lastTimestampRef = useRef(0);
+  const lastSentAtRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,12 +101,24 @@ export default function DriverScreen({ user, onLogout }) {
             return;
           }
           const fixTs = Number(pos.timestamp);
-          if (
+          const isStaleOrDuplicate =
             !Number.isFinite(fixTs) ||
             fixTs <= lastTimestampRef.current ||
-            Date.now() - fixTs > MAX_FIX_AGE_MS
-          ) {
-            setGpsStatus({ state: "wait", text: "Waiting for GPS" });
+            Date.now() - fixTs > MAX_FIX_AGE_MS;
+
+          if (isStaleOrDuplicate) {
+            // Keep DB clean (never re-send cached/old fix), but only show
+            // "Waiting for GPS" once 15s have passed without a fresh fix.
+            const sinceLastSend = Date.now() - lastSentAtRef.current;
+            if (!lastSentAtRef.current || sinceLastSend > MAX_FIX_AGE_MS) {
+              setGpsStatus({ state: "wait", text: "Waiting for GPS" });
+            } else {
+              const lastTime = new Date(lastSentAtRef.current).toLocaleTimeString();
+              setGpsStatus({
+                state: "ok",
+                text: `Connected · waiting for vehicle movement (last fix ${lastTime})`,
+              });
+            }
             sending = false;
             return;
           }
@@ -122,6 +154,7 @@ export default function DriverScreen({ user, onLogout }) {
               device_time: deviceTime,
             });
             lastTimestampRef.current = fixTs;
+            lastSentAtRef.current = Date.now();
             if (!cancelled) {
               setGpsStatus({
                 state: "ok",
@@ -148,7 +181,7 @@ export default function DriverScreen({ user, onLogout }) {
           if (!cancelled) {
             setGpsStatus({
               state: "error",
-              text: geoErr.message || "Unable to read GPS location",
+              text: formatGeoError(geoErr),
             });
           }
           sending = false;
@@ -177,6 +210,7 @@ export default function DriverScreen({ user, onLogout }) {
       });
       seqRef.current = 0;
       lastTimestampRef.current = 0;
+      lastSentAtRef.current = 0;
       setLastSent(null);
       setGpsStatus({ state: "wait", text: "Waiting for GPS" });
       setActiveTrip(trip);
@@ -195,6 +229,7 @@ export default function DriverScreen({ user, onLogout }) {
       await api(`/trips/${activeTrip.id}/end`, "POST");
       setActiveTrip(null);
       lastTimestampRef.current = 0;
+      lastSentAtRef.current = 0;
       setLastSent(null);
       setGpsStatus({ state: "idle", text: "Trip ended. Select bus and route to start again." });
     } catch (err) {
@@ -206,139 +241,178 @@ export default function DriverScreen({ user, onLogout }) {
 
   const activeBus = buses.find((b) => String(b.id) === String(busId));
   const activeRoute = routes.find((r) => String(r.id) === String(routeId));
+  const gpsState = !geoSupported ? "error" : gpsStatus.state;
 
   return (
     <main className="driver-shell">
       <div className="driver-card">
-        <header className="driver-head">
+        <header className="driver-hero">
           <div className="driver-brand">
             <span className="driver-brand-icon" aria-hidden="true">
-              <Bus size={18} />
+              <Bus size={20} />
             </span>
             <div>
-              <h1>UL Driver Portal</h1>
-              <small>{user.name}</small>
+              <h1>UL Transport</h1>
+              <small>Driver Operations Console</small>
             </div>
           </div>
-          <button type="button" className="ghost btn-sm" onClick={onLogout}>
+          <button type="button" className="driver-logout-btn" onClick={onLogout} aria-label="Sign out">
             <LogOut size={15} aria-hidden="true" />
             <span>Sign out</span>
           </button>
         </header>
 
-        {error && (
-          <div className="feedback-banner error" role="alert">
-            <AlertCircle size={16} aria-hidden="true" />
-            <span>{error}</span>
+        <div className="driver-body">
+          <div className="driver-profile-row">
+            <span className="driver-avatar" aria-hidden="true">
+              {user.name?.[0]?.toUpperCase() || "D"}
+            </span>
+            <div className="driver-profile-meta">
+              <strong title={user.name}>{user.name}</strong>
+              <small>University of Layyah · Driver</small>
+            </div>
+            <span className={`driver-live-chip ${activeTrip ? "is-active" : ""}`}>
+              <i aria-hidden="true" />
+              {activeTrip ? "On Trip" : "Standby"}
+            </span>
           </div>
-        )}
 
-        {loading ? (
-          <div className="loading-panel" aria-busy="true">
-            <Loader2 size={20} className="spin" aria-hidden="true" />
-            <span>Loading buses and routes…</span>
-          </div>
-        ) : (
-          <>
-            <div className={`driver-trip-banner ${activeTrip ? "is-active" : ""}`}>
-              <Radio size={16} aria-hidden="true" />
-              <div>
-                <strong>{activeTrip ? `Active Trip #${activeTrip.id}` : "No Active Trip"}</strong>
-                <small>
-                  {activeTrip && activeBus && activeRoute
-                    ? `${activeBus.plate_number} · ${activeRoute.name} (${activeRoute.direction})`
-                    : "Choose your bus and route below to begin"}
-                </small>
-              </div>
+          {error && (
+            <div className="feedback-banner error driver-alert" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{error}</span>
             </div>
+          )}
 
-            <div className="driver-fields">
-              <label>
-                <span className="label-inline">
-                  <Bus size={14} aria-hidden="true" /> Select Bus
+          {loading ? (
+            <div className="driver-loading" aria-busy="true">
+              <Loader2 size={20} className="spin" aria-hidden="true" />
+              <span>Loading assigned buses and routes…</span>
+            </div>
+          ) : (
+            <>
+              <div className={`driver-trip-banner ${activeTrip ? "is-active" : ""}`}>
+                <span className="driver-trip-icon" aria-hidden="true">
+                  <Radio size={18} />
                 </span>
-                <select
-                  value={busId}
-                  onChange={(e) => setBusId(e.target.value)}
-                  disabled={Boolean(activeTrip) || busy || buses.length === 0}
-                >
-                  {buses.length === 0 ? (
-                    <option value="">No active buses available</option>
-                  ) : (
-                    buses.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.plate_number} ({b.capacity} seats)
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-
-              <label>
-                <span className="label-inline">
-                  <Route size={14} aria-hidden="true" /> Select Route
-                </span>
-                <select
-                  value={routeId}
-                  onChange={(e) => setRouteId(e.target.value)}
-                  disabled={Boolean(activeTrip) || busy || routes.length === 0}
-                >
-                  {routes.length === 0 ? (
-                    <option value="">No routes available</option>
-                  ) : (
-                    routes.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({r.direction})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-            </div>
-
-            <div className="driver-actions">
-              {activeTrip ? (
-                <button type="button" className="danger-solid driver-btn" onClick={endTrip} disabled={busy}>
-                  <Square size={16} aria-hidden="true" />
-                  <span>{busy ? "Ending trip…" : "End Trip"}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="primary driver-btn"
-                  onClick={startTrip}
-                  disabled={busy || !busId || !routeId}
-                >
-                  <Play size={16} aria-hidden="true" />
-                  <span>{busy ? "Starting trip…" : "Start Trip"}</span>
-                </button>
-              )}
-            </div>
-
-            <section className={`driver-gps-box state-${!geoSupported ? "error" : gpsStatus.state}`} aria-live="polite">
-              <div className="gps-head">
-                {!geoSupported || gpsStatus.state === "error" || gpsStatus.state === "warn" ? (
-                  <AlertCircle size={16} aria-hidden="true" />
-                ) : gpsStatus.state === "ok" ? (
-                  <CheckCircle2 size={16} aria-hidden="true" />
-                ) : (
-                  <Navigation size={16} aria-hidden="true" />
-                )}
-                <strong>GPS Status</strong>
-              </div>
-              <p>{!geoSupported ? "Geolocation is not supported on this device" : gpsStatus.text}</p>
-              {lastSent && (
-                <div className="gps-meta">
-                  <span>Seq #{lastSent.seq}</span>
-                  <span className="mono">
-                    {lastSent.latitude.toFixed(5)}, {lastSent.longitude.toFixed(5)}
-                  </span>
-                  <span>{lastSent.time}</span>
+                <div className="driver-trip-copy">
+                  <strong>{activeTrip ? `Active Trip #${activeTrip.id}` : "Ready to Start Trip"}</strong>
+                  <small>
+                    {activeTrip && activeBus && activeRoute
+                      ? `Bus ${activeBus.plate_number} · ${activeRoute.name} (${activeRoute.direction})`
+                      : "Select your bus and route below to begin live tracking."}
+                  </small>
                 </div>
-              )}
-            </section>
-          </>
-        )}
+              </div>
+
+              <div className="driver-fields">
+                <label className="driver-field-label">
+                  <span className="label-inline">
+                    <Bus size={14} aria-hidden="true" /> Select Bus
+                  </span>
+                  <select
+                    value={busId}
+                    onChange={(e) => setBusId(e.target.value)}
+                    disabled={Boolean(activeTrip) || busy || buses.length === 0}
+                  >
+                    {buses.length === 0 ? (
+                      <option value="">No active buses available</option>
+                    ) : (
+                      buses.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          Bus {b.plate_number} · {b.capacity} seats
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+
+                <label className="driver-field-label">
+                  <span className="label-inline">
+                    <Route size={14} aria-hidden="true" /> Select Route
+                  </span>
+                  <select
+                    value={routeId}
+                    onChange={(e) => setRouteId(e.target.value)}
+                    disabled={Boolean(activeTrip) || busy || routes.length === 0}
+                  >
+                    {routes.length === 0 ? (
+                      <option value="">No routes available</option>
+                    ) : (
+                      routes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} ({r.direction})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+              </div>
+
+              <div className="driver-actions">
+                {activeTrip ? (
+                  <button type="button" className="danger-solid driver-btn" onClick={endTrip} disabled={busy}>
+                    <Square size={16} aria-hidden="true" />
+                    <span>{busy ? "Ending trip…" : "End Trip"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="driver-start-btn driver-btn"
+                    onClick={startTrip}
+                    disabled={busy || !busId || !routeId}
+                  >
+                    <Play size={16} aria-hidden="true" />
+                    <span>{busy ? "Starting trip…" : "Start Trip"}</span>
+                  </button>
+                )}
+              </div>
+
+              <section className={`driver-gps-box state-${gpsState}`} aria-live="polite">
+                <div className="gps-head-row">
+                  <div className="gps-head">
+                    {gpsState === "error" || gpsState === "warn" ? (
+                      <AlertCircle size={16} aria-hidden="true" />
+                    ) : gpsState === "ok" ? (
+                      <CheckCircle2 size={16} aria-hidden="true" />
+                    ) : (
+                      <Navigation size={16} aria-hidden="true" />
+                    )}
+                    <strong>GPS Telemetry</strong>
+                  </div>
+                  <span className={`gps-pill state-${gpsState}`}>
+                    {GPS_BADGE_LABELS[gpsState] || "Standby"}
+                  </span>
+                </div>
+                <p>
+                  {!geoSupported ? "Geolocation is not supported on this device." : gpsStatus.text}
+                </p>
+                {lastSent && (
+                  <div className="gps-telemetry-grid">
+                    <div className="gps-metric">
+                      <span><Crosshair size={12} aria-hidden="true" /> Accuracy</span>
+                      <strong>±{lastSent.accuracy} m</strong>
+                    </div>
+                    <div className="gps-metric">
+                      <span><Clock size={12} aria-hidden="true" /> Last sent</span>
+                      <strong>{lastSent.time}</strong>
+                    </div>
+                    <div className="gps-metric wide">
+                      <span><MapPin size={12} aria-hidden="true" /> Coordinates (Seq #{lastSent.seq})</span>
+                      <strong className="mono">
+                        {lastSent.latitude.toFixed(5)}, {lastSent.longitude.toFixed(5)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <p className="driver-footnote">
+                Sends fresh GPS every 5 seconds · Fixes worse than {MAX_ACCURACY_METERS} m are skipped automatically.
+              </p>
+            </>
+          )}
+        </div>
       </div>
     </main>
   );

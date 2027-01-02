@@ -7,6 +7,7 @@ router.use(requireAuth);
 
 const driverOnly = requireRole("driver");
 const adminOnly = requireRole("admin");
+const viewerOnly = requireRole("admin", "student");
 
 const isPosInt = (v) => Number.isInteger(v) && v >= 1 && v <= 1_000_000_000;
 const inRange = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -74,11 +75,15 @@ router.post("/:id/end", driverOnly, async (req, res) => {
   );
   if (!result.rows[0]) return res.status(404).json({ error: "Active trip not found" });
   const ended = result.rows[0];
-  req.app.get("io")?.to("admins").emit("bus:ended", {
-    trip_id: ended.id,
-    bus_id: ended.bus_id,
-    route_id: ended.route_id,
-  });
+  req.app
+    .get("io")
+    ?.to("admins")
+    .to(`route:${ended.route_id}`)
+    .emit("bus:ended", {
+      trip_id: ended.id,
+      bus_id: ended.bus_id,
+      route_id: ended.route_id,
+    });
   res.json(ended);
 });
 
@@ -135,21 +140,51 @@ router.post("/:id/locations", driverOnly, async (req, res) => {
     return res.status(200).json({ saved: false, duplicate: true });
   }
   const point = insertRes.rows[0];
-  req.app.get("io")?.to("admins").emit("bus:location", {
-    trip_id: trip.id,
-    bus_id: trip.bus_id,
-    route_id: trip.route_id,
-    plate_number: trip.plate_number,
-    seq: point.seq,
-    latitude: point.latitude,
-    longitude: point.longitude,
-    heading: point.heading,
-    accuracy: point.accuracy,
-    speed: point.speed,
-    device_time: point.device_time,
-    recorded_at: point.recorded_at,
-  });
+  req.app
+    .get("io")
+    ?.to("admins")
+    .to(`route:${trip.route_id}`)
+    .emit("bus:location", {
+      trip_id: trip.id,
+      bus_id: trip.bus_id,
+      route_id: trip.route_id,
+      plate_number: trip.plate_number,
+      seq: point.seq,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      heading: point.heading,
+      accuracy: point.accuracy,
+      speed: point.speed,
+      device_time: point.device_time,
+      recorded_at: point.recorded_at,
+    });
   res.status(201).json({ saved: true, duplicate: false, point });
+});
+
+// Student & Admin: list active trips with latest known location for ONE route only
+router.get("/route/:routeId/active", viewerOnly, async (req, res) => {
+  if (!/^[1-9]\d{0,8}$/.test(req.params.routeId)) {
+    return res.status(400).json({ error: "Invalid route id" });
+  }
+  const result = await pool.query(
+    `SELECT t.id, t.bus_id, t.route_id, t.started_at,
+            b.plate_number, r.name AS route_name, r.direction,
+            lp.seq, lp.latitude, lp.longitude, lp.heading, lp.accuracy, lp.speed, lp.device_time, lp.recorded_at
+     FROM trips t
+     JOIN buses b ON b.id = t.bus_id
+     JOIN routes r ON r.id = t.route_id
+     LEFT JOIN LATERAL (
+       SELECT seq, latitude, longitude, heading, accuracy, speed, device_time, recorded_at
+       FROM location_points
+       WHERE trip_id = t.id
+       ORDER BY seq DESC
+       LIMIT 1
+     ) lp ON true
+     WHERE t.status = 'active' AND t.route_id = $1
+     ORDER BY t.started_at DESC`,
+    [req.params.routeId]
+  );
+  res.json(result.rows);
 });
 
 // Admin: list active trips with latest known location
