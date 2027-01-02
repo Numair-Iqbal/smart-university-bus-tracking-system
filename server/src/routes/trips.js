@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+import { detectArrivals } from "../lib/geofence.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -158,6 +159,47 @@ router.post("/:id/locations", driverOnly, async (req, res) => {
       device_time: point.device_time,
       recorded_at: point.recorded_at,
     });
+
+  try {
+    const [stopsRes, pointsRes] = await Promise.all([
+      pool.query("SELECT id, latitude, longitude, geofence_radius FROM stops WHERE route_id = $1", [trip.route_id]),
+      pool.query(
+        "SELECT seq, latitude, longitude, device_time, recorded_at FROM location_points WHERE trip_id = $1 ORDER BY seq DESC LIMIT 2",
+        [trip.id]
+      ),
+    ]);
+    const stops = stopsRes.rows;
+    const points = pointsRes.rows;
+    const arrivals = detectArrivals(stops, points);
+
+    for (const arrival of arrivals) {
+      const arrRes = await pool.query(
+        `INSERT INTO arrival_events (trip_id, stop_id, arrived_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (trip_id, stop_id) DO NOTHING
+         RETURNING trip_id, stop_id, arrived_at`,
+        [trip.id, arrival.stop_id, arrival.arrived_at]
+      );
+      if (arrRes.rowCount > 0) {
+        const ev = arrRes.rows[0];
+        req.app
+          .get("io")
+          ?.to("admins")
+          .to(`route:${trip.route_id}`)
+          .emit("stop:arrived", {
+            trip_id: trip.id,
+            bus_id: trip.bus_id,
+            route_id: trip.route_id,
+            plate_number: trip.plate_number,
+            stop_id: ev.stop_id,
+            arrived_at: ev.arrived_at,
+          });
+      }
+    }
+  } catch (geofenceErr) {
+    console.error("Geofence arrival check error:", geofenceErr);
+  }
+
   res.status(201).json({ saved: true, duplicate: false, point });
 });
 
